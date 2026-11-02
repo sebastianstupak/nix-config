@@ -148,6 +148,7 @@ these explain what to do.
 | [docs/MUSIC.md](./docs/MUSIC.md) | MuseScore and Muse Hub: sound libraries, the audio path, and two things that are not bugs |
 | [docs/SYNC.md](./docs/SYNC.md) | Syncthing: pairing a device, the `st` command, and why this is not a backup |
 | [docs/POWER.md](./docs/POWER.md) | Battery thresholds, what happens at 7%, and encrypting the root before enabling hibernation |
+| [docs/BLENDER.md](./docs/BLENDER.md) | Blender and the MCP bridge: how the two halves pair, what stays manual, and what the socket means |
 
 ## Day-to-day
 
@@ -209,7 +210,8 @@ carries its own copy of that rule and a flake check keeps the two in step.
 | `flake.nix` | Inputs, `nixosConfigurations` (via `mkHost`), and the checks above |
 | `hosts/<host>/` | Per-machine config: imports the profiles it needs + hardware config |
 | `modules/nixos/` | System modules: `core` (baseline) + opt-in `desktop`/`stylix`/`laptop`/`containers`/`audio`/`gaming`/`backup`/`netbird`/`syncthing` |
-| `modules/home/` | home-manager modules — shell/cli/terminal/editor, browsers, office, media, music, comms, git, dev, security, hyprland, waybar, notifications, calendar, and the org slice (`orgs`, `org`, `herdr`, `claude-code-profiles`) |
+| `modules/home/` | home-manager modules — shell/cli/terminal/editor, browsers, office, media, music, blender, comms, git, dev, security, hyprland, waybar, notifications, calendar, and the org slice (`orgs`, `org`, `herdr`, `claude-code-profiles`) |
+| `pkgs/<name>/` | Packages not in nixpkgs, pinned here and `callPackage`d from the module that needs them |
 | `home/<user>/` | Per-user config: identity, calendars, orgs — the data, not the mechanism |
 | `docs/` | Human workflows (see the table above) |
 | `.githooks/` + `scripts/` | Committed git hooks + the Conventional Commits check |

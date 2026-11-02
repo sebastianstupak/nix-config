@@ -116,16 +116,23 @@ modules/nixos/                System modules — core (baseline, always imported
                               audio (Ableton), gaming (Steam/Proton)
 modules/home/                 home-manager modules: shell, cli, terminal, editor,
                               browsers, office, proton, media, comms, git, dev, hyprland,
+                              blender (Blender + the MCP bridge — docs/BLENDER.md),
                               battery (low-battery toasts, thresholds from my.power),
                               orgs (the `my.orgs` declaration) + org (workspaces
                               and the `org` launcher built from it) + herdr
                               (one persistent multiplexer session per org)
+pkgs/<name>/package.nix       Packages not in nixpkgs, pinned here and pulled in with
+                              `pkgs.callPackage` from the module that needs them
+                              (mcp-for-blender: the Blender MCP server + its addon).
+                              Check `nix eval --raw nixpkgs#<name>.version` first and
+                              delete the directory if it ever lands upstream.
 home/<user>/                  Per-user home-manager config (identity)
 secrets/common/               Encrypted, readable by every machine (restic creds must be)
 secrets/<host>/               Encrypted to that machine + you only — see secrets/README.md
 docs/                         Workflows a human follows, not module rationale
                               (INSTALL.md, ABLETON.md, ORGS.md, GAMING.md,
                               MUSIC.md, BACKUP.md, POWER.md, REMOTE.md, GATHR.md,
+                              BLENDER.md,
                               ZAGREUS.md — the non-declarative half of bringing a
                               host online, and the template for machine #3).
                               A module comment explains
@@ -139,8 +146,10 @@ into desktop/laptop/containers/stylix by importing them. This keeps a future
 headless host from pulling in a desktop stack.
 
 Add these directories only when you actually need them (YAGNI): `overlays/`
-(nixpkgs overlays), `pkgs/` (custom `callPackage` packages), `lib/` (helper
-functions). Document new top-level dirs here.
+(nixpkgs overlays), `lib/` (helper functions). Document new top-level dirs here.
+`pkgs/` exists now — see above; there is deliberately no overlay wiring it into
+`pkgs.*`, because one `callPackage` at the single use site is less machinery
+than an overlay threaded through `mkHost`.
 
 **Adding a host:** create `hosts/<name>/default.nix` importing `../common`, set
 its `networking.hostName`, declare its `sebastianstupak-hash` secret, then add

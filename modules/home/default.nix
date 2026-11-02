@@ -11,6 +11,7 @@
     ./proton.nix
     ./media.nix
     ./music.nix
+    ./blender.nix
     ./comms.nix
     ./orgs.nix
     ./org.nix

@@ -79,49 +79,106 @@ let
       exit 0
     '';
   };
+  # ~/.claude.json, the default config dir's state file. NOT
+  # ~/.claude/settings.json and not inside ~/.claude at all: with
+  # $CLAUDE_CONFIG_DIR unset, Claude Code keeps MCP servers and per-project
+  # state in this one file beside the directory.
+  defaultState = "${config.home.homeDirectory}/.claude.json";
 in
 {
-  # Applied to EVERY config dir, not just ~/.claude: a per-directory profile
-  # (modules/home/claude-code-profiles.nix) is a separate config dir with its own
-  # settings.json, so a work session would otherwise run without the notification
-  # channel or the bell — the one place where missing a notification costs most.
-  home.activation.claudeCodeSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    for settings in ${
-      lib.escapeShellArgs (map (dir: "${dir}/settings.json") config.my.claude.configDirs)
-    }; do
-    mkdir -p "$(dirname "$settings")"
-    [ -s "$settings" ] || echo '{}' > "$settings"
+  options.my.claude.mcpServers = lib.mkOption {
+    type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
+    default = { };
+    example = lib.literalExpression ''
+      { blender = { type = "stdio"; command = "/nix/store/.../bin/mcp-for-blender"; }; }
+    '';
+    description = ''
+      MCP servers available to the DEFAULT Claude Code config dir — every
+      directory on this machine that is not inside a profile tree. The
+      per-profile equivalent is `my.claude.profiles.<name>.mcpServers`
+      (modules/home/claude-code-profiles.nix); this is the one a module can set
+      when the server belongs to the machine rather than to one org, as
+      modules/home/blender.nix does.
 
-    tmp="$(mktemp)"
-    # The Notification array is rebuilt rather than appended to: entries whose
-    # command mentions this script are dropped first, so re-running (or a
-    # rebuild that changes the store path) replaces our entry instead of
-    # stacking a second copy — while any hook the user added themselves is
-    # carried through untouched.
-    if ${pkgs.jq}/bin/jq \
-         --arg c ${lib.escapeShellArg notifChannel} \
-         --arg cmd ${lib.escapeShellArg "${bellScript}/bin/claude-notify-bell"} \
-         '.preferredNotifChannel = $c
-          | .hooks.Notification =
-              (((.hooks.Notification // [])
-                | map(select(
-                    ([.hooks[]?.command // ""] | any(test("claude-notify-bell"))) | not
-                  )))
-               + [{ hooks: [ { type: "command", command: $cmd } ] }])' \
-         "$settings" > "$tmp" 2>/dev/null; then
-      # Only replace on a successful parse+write. A half-written settings.json
-      # would silently disable every setting in it, which is worse than not
-      # applying this one.
-      if ! ${pkgs.diffutils}/bin/cmp -s "$settings" "$tmp"; then
-        mv "$tmp" "$settings"
-        echo "claude-code: notif channel ${notifChannel} + bell hook applied to $settings"
+      Merged into ~/.claude.json rather than written there, for the same reason
+      the profile version is: a server added by hand with `claude mcp add` must
+      survive activation. The flip side is that removing an entry here does not
+      remove it from the machine — run `claude mcp remove <name>` for that.
+    '';
+  };
+
+  config.home.activation = {
+    # Applied to EVERY config dir, not just ~/.claude: a per-directory profile
+    # (modules/home/claude-code-profiles.nix) is a separate config dir with its own
+    # settings.json, so a work session would otherwise run without the notification
+    # channel or the bell — the one place where missing a notification costs most.
+    claudeCodeSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      for settings in ${
+        lib.escapeShellArgs (map (dir: "${dir}/settings.json") config.my.claude.configDirs)
+      }; do
+      mkdir -p "$(dirname "$settings")"
+      [ -s "$settings" ] || echo '{}' > "$settings"
+
+      tmp="$(mktemp)"
+      # The Notification array is rebuilt rather than appended to: entries whose
+      # command mentions this script are dropped first, so re-running (or a
+      # rebuild that changes the store path) replaces our entry instead of
+      # stacking a second copy — while any hook the user added themselves is
+      # carried through untouched.
+      if ${pkgs.jq}/bin/jq \
+           --arg c ${lib.escapeShellArg notifChannel} \
+           --arg cmd ${lib.escapeShellArg "${bellScript}/bin/claude-notify-bell"} \
+           '.preferredNotifChannel = $c
+            | .hooks.Notification =
+                (((.hooks.Notification // [])
+                  | map(select(
+                      ([.hooks[]?.command // ""] | any(test("claude-notify-bell"))) | not
+                    )))
+                 + [{ hooks: [ { type: "command", command: $cmd } ] }])' \
+           "$settings" > "$tmp" 2>/dev/null; then
+        # Only replace on a successful parse+write. A half-written settings.json
+        # would silently disable every setting in it, which is worse than not
+        # applying this one.
+        if ! ${pkgs.diffutils}/bin/cmp -s "$settings" "$tmp"; then
+          mv "$tmp" "$settings"
+          echo "claude-code: notif channel ${notifChannel} + bell hook applied to $settings"
+        else
+          rm -f "$tmp"
+        fi
       else
         rm -f "$tmp"
+        echo "claude-code: $settings is not valid JSON; left untouched" >&2
       fi
-    else
-      rm -f "$tmp"
-      echo "claude-code: $settings is not valid JSON; left untouched" >&2
-    fi
-    done
-  '';
+      done
+    '';
+
+    # Same merge-not-replace shape as the per-profile one, against the default
+    # config dir's state file. Kept as its own activation entry so a malformed
+    # ~/.claude.json cannot cost the notification channel as well.
+    claudeCodeMcpServers = lib.mkIf (config.my.claude.mcpServers != { }) (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        state=${lib.escapeShellArg defaultState}
+        [ -s "$state" ] || echo '{}' > "$state"
+
+        tmp="$(mktemp)"
+        if ${pkgs.jq}/bin/jq \
+             --argjson servers ${lib.escapeShellArg (builtins.toJSON config.my.claude.mcpServers)} \
+             '.mcpServers = ((.mcpServers // {}) + $servers)' \
+             "$state" > "$tmp" 2>/dev/null; then
+          # Replace only on a clean parse+write: this file also holds the
+          # credentials pointer and every per-project setting, so a truncated
+          # one costs a re-login and the whole project history.
+          if ! ${pkgs.diffutils}/bin/cmp -s "$state" "$tmp"; then
+            mv "$tmp" "$state"
+            echo "claude-code: user mcp servers applied (${lib.concatStringsSep ", " (lib.attrNames config.my.claude.mcpServers)})"
+          else
+            rm -f "$tmp"
+          fi
+        else
+          rm -f "$tmp"
+          echo "claude-code: $state is not valid JSON; mcp servers left unset" >&2
+        fi
+      ''
+    );
+  };
 }

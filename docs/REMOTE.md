@@ -1212,6 +1212,34 @@ echo -n serio0 | sudo tee /sys/bus/serio/drivers/atkbd/unbind
 echo -n serio0 | sudo tee /sys/bus/serio/drivers/atkbd/bind
 ```
 
+**Confirmed fixed 2026-11-07**, with the rebind above, on a live Moonlight
+session — so this is the real input path and not a simulation. What a newly
+focused window is told on enter, read with `wev`:
+
+```
+before:  locked: 00000012: Lock Mod2        after:  locked: 00000000
+```
+
+and every keyboard reporting `caps=False num=False`, zero off-focus
+contributors. `Mod2` is Num Lock, which nothing but the stale built-in keyboard
+had set — that is what identified the culprit in the first place.
+
+Two things learned from running it, both of which look wrong and are not:
+
+- **keyd re-grabs the recreated node by itself** (its `inotify` watch on
+  `/dev/input/`), so there is no need to restart it. A third `DEVICE: match` line
+  for the same `0001:0001` appears in its log; that is the new node, not a
+  duplicate grab.
+- **The recreated keyboard briefly shows `main=True`** before keyd grabs it,
+  because one stray event lands in that window. It reads exactly like
+  double-delivery. It is not — poll `main` for a few seconds and it settles back
+  on `keyd-virtual-keyboard`:
+
+```bash
+for i in $(seq 1 10); do hyprctl devices -j \
+  | jq -r '.keyboards[]|select(.main)|.name' ; sleep 0.6; done
+```
+
 Spot a phantom by looking for a keyboard with a lock set that you are not typing
 on:
 

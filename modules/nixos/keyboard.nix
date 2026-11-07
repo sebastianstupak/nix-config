@@ -120,14 +120,40 @@
 #   echo -n serio0 | sudo tee /sys/bus/serio/drivers/atkbd/unbind
 #   echo -n serio0 | sudo tee /sys/bus/serio/drivers/atkbd/bind
 #
-# NOT FIXED with `device { name = ...; enabled = false; }` on the grabbed
-# keyboards, though that would make the phantom structurally impossible — the
-# enter loop skips `!kb->m_enabled`. `onKeyboardKey` also drops events from a
-# disabled keyboard, so a keyd that failed to start would leave this machine
-# with NO working built-in keyboard rather than a working un-merged one. That
-# trades a cosmetic-but-maddening bug for a lockout on a machine that is
-# sometimes only reachable over the network. Not worth it; the clean-start
-# property above covers it.
+# WHICH FIELDS THE OR TOUCHES, because it explains why the two symptoms needed
+# two different fixes and is not guessable from the symptoms:
+#
+#   depressed |= kb->m_modifiersState.depressed    <- OR'd
+#   latched   |= kb->m_modifiersState.latched      <- OR'd
+#   locked    |= kb->m_modifiersState.locked       <- OR'd
+#   group      = m_keyboard->m_modifiersState.group  <- NOT OR'd, seat keyboard only
+#
+# So a stale cache can inject a phantom LOCK, and in principle a phantom held
+# Shift or Ctrl, but it can NEVER inject a wrong layout. That is the whole
+# reason "caps is on every time" and "the Alt+Shift toggle doesn't work" are
+# different bugs with different fixes: the layout one is the per-device
+# divergence that merging the keyboards cures, and the caps one is this phantom,
+# which merging actually froze. Measured here: the `wev` enter showed
+# `depressed: 00000000  latched: 00000000  locked: 00000012`, so only `locked`
+# is dirty on this machine — but a stale depressed modifier would be the same
+# bug with a nastier face, so check all three when something feels possessed.
+#
+# AND THERE IS NO OPTION TO EXCLUDE A DEVICE FROM THE OR, so do not go looking
+# for one. The loop does honour a filter — `if (!kb->shareStates()) continue;` —
+# but `m_shareStates` starts true and the ONLY thing that ever clears it is
+# `shouldIgnoreVirtualKeyboard` calling `setShareStatesAuto(false)` for a
+# VIRTUAL keyboard whose client holds an input-method grab
+# (InputManager.cpp:1676). There is no `device:<name>:share_states`, so for a
+# real evdev keyboard that filter is unreachable from config.
+#
+# Which leaves `device { name = ...; enabled = false; }` as the only declarative
+# way to keep a stale device out of the merge, and it is DELIBERATELY NOT USED
+# even though it would make the phantom structurally impossible (the enter loop
+# also skips `!kb->m_enabled`). `onKeyboardKey` drops events from a disabled
+# keyboard too, so a keyd that failed to start would leave this machine with NO
+# working built-in keyboard rather than a working un-merged one — trading a
+# maddening bug for a lockout on a machine that is sometimes only reachable over
+# the network. The start-ordering below covers it without that risk.
 #
 # Residual quirk, cosmetic only: `updateKeyboardsLeds` still pushes the
 # event-source keyboard's LEDs to every keyboard, and the hotkey devices above

@@ -100,6 +100,33 @@ in
     gh # GitHub CLI
     lazygit # terminal git UI
 
+    # THE TWO THAT MAKE THE DOCUMENTED ENTRY POINTS ACTUALLY RUN. Both repos
+    # name them as the normal path and neither was installed, so the normal
+    # path did not work:
+    #
+    #   datadir/infrastructure — AGENTS.md says "prefer `./run` (which injects
+    #     secrets)". `./run` is literally `sops exec-env secrets/datadir.env
+    #     "task $*"`, so a missing sops OR task breaks every ops task.
+    #   datadir/temnir — CLAUDE.md's whole dev loop is `task` (`task up`,
+    #     `task test:db`, `task ci:watch`, `task bootstrap`).
+    #   this repo — secrets/README.md documents `sops secrets/...` for editing
+    #     the encrypted files; without it that only works inside `nix develop`.
+    #
+    # Here rather than in a devshell because they are the ENTRY POINT: a tool
+    # you need before you can enter a project's shell cannot live inside it.
+    # Both are version-insensitive CLIs reading committed files, unlike the
+    # per-project linters (golangci-lint, sqruff, squawk, tbls) that are
+    # deliberately left to CI and devshells where their versions are pinned.
+    sops # sops-nix secrets: edit secrets/*.yaml, and `./run`'s exec-env
+    go-task # the `task` runner both datadir repos drive everything through
+
+    # Make `task lint` in datadir/infrastructure actually lint. Its shell and
+    # YAML jobs are guarded (`if command -v …`) and SKIP with a notice when the
+    # tool is absent — so the task passed while checking nothing. A linter that
+    # silently no-ops is worse than no linter, because green means "not run".
+    shellcheck # the real shell gate behind `bash -n`
+    yamllint # .yamllint-configured YAML gate
+
     # Forgejo CLI — `tea`, how pull requests on git.datadir.dev are managed.
     # The instance has SSH disabled and no web access worth scripting, so
     # `tea pr create/list/merge` is the only PR path; see the temnir repo's

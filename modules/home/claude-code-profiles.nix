@@ -336,6 +336,31 @@ in
           state=${lib.escapeShellArg "${profile.configDir}/.claude.json"}
           [ -s "$state" ] || echo '{}' > "$state"
 
+          # herdr's session hook, once per profile.
+          #
+          # Claude Code tells herdr which session a pane is running through a
+          # SessionStart hook, and herdr persists that id — which is the only
+          # reason a lost server can bring an agent BACK rather than hand over
+          # an empty shell. The installer writes into $CLAUDE_CONFIG_DIR, so it
+          # has to run once for every profile, and nothing was running it: the
+          # hook existed only in ~/.claude and in whichever profile someone had
+          # installed it from by hand.
+          #
+          # The cost of that gap, on 2026-11-10: of eight panes lost to the OOM
+          # in modules/home/herdr.nix, the three under the profile that happened
+          # to have the hook came back with their agents resumed, and the five
+          # under profiles that did not came back as bare shells. Their session
+          # ids were still on disk under $CLAUDE_CONFIG_DIR/projects and had to
+          # be matched back to tabs by reading the transcripts.
+          #
+          # Idempotent — the installer reports "current" and rewrites nothing
+          # when the hook is already at its latest version. Non-fatal, because a
+          # profile that cannot take the hook is worth a warning and a working
+          # activation, not a failed switch.
+          CLAUDE_CONFIG_DIR=${lib.escapeShellArg profile.configDir} \
+            ${lib.getExe config.my.herdr.package} integration install claude >/dev/null \
+            || echo "claude-code: ${name} herdr session hook not installed" >&2
+
           ${mcp}
           ${seed}
         ''

@@ -228,6 +228,31 @@ in
       '';
     };
 
+    swapfile.sizeMiB = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = null;
+      example = 24576;
+      description = ''
+        Size of /swapfile in MiB, for general-purpose memory headroom. Null
+        means no swapfile — zram alone, which is what this machine had when it
+        ran out of memory on 2026-11-10.
+
+        zramSwap (modules/nixos/core.nix) is NOT headroom. It is compressed
+        swap that lives in the RAM it is swapping out of: it stretches what
+        fits, it does not add capacity, and when it fills there is nothing
+        underneath. That is how a 16G laptop reached 204 KiB of free swap out
+        of 7.5G and handed a window to the OOM killer.
+
+        This file sits BELOW zram (priority 0 against zram's 5), so the order
+        is still "compress first, touch the disk only when that is not enough"
+        — the disk is the floor, not the first resort.
+
+        Unlike hibernate.swapSizeMiB this has no required size: it is headroom,
+        so more is better and any amount helps. Both settings name the same
+        /swapfile and the larger wins — see swapDevices below.
+      '';
+    };
+
     hibernate = {
       enable = lib.mkEnableOption ''
         suspend-to-disk, so that losing power keeps the session.
@@ -250,12 +275,19 @@ in
           hold the image, and the image is bounded by how much memory is in use
           — so RAM-sized is the only size that always works.
 
-          This is NOT general-purpose swap. zramSwap (modules/nixos/core.nix)
-          sits at priority 5 and absorbs normal memory pressure; this file is
-          pinned to priority 0 so the kernel only reaches it under genuine
-          exhaustion, which keeps it free for the hibernation image. systemd
-          skips zram devices when choosing where to hibernate, so the two
-          cannot fight over the job.
+          zramSwap (modules/nixos/core.nix) sits at priority 5 and absorbs
+          normal memory pressure; /swapfile is pinned to priority 0 so the
+          kernel only reaches it under genuine exhaustion. systemd skips zram
+          devices when choosing where to hibernate, so the two cannot fight
+          over the job.
+
+          This shares /swapfile with swapfile.sizeMiB and the larger size wins
+          (swapDevices below). The sharing is safe in the direction that
+          matters — a file sized to hold an image of RAM is more than enough to
+          be headroom — but note the reverse: everyday swap traffic means the
+          file is not sitting empty waiting for an image. It does not need to
+          be. The kernel frees swap as it writes the hibernation image, and the
+          image is bounded by memory in USE, which is what RAM-sized covers.
         '';
       };
 
@@ -454,21 +486,33 @@ in
       restartTriggers = [ config.environment.etc."systemd/logind.conf".source ];
     };
 
-    # The hibernation target. One file inside the root filesystem, so it is
-    # covered by whatever encrypts root — which is the entire reason this is
-    # a swapFILE and not a swap partition.
+    # One swapfile, serving both callers. It is the hibernation target when
+    # hibernate.enable is set and plain headroom when swapfile.sizeMiB is, and
+    # the two are not alternatives: headroom that is large enough to hibernate
+    # into is still headroom. So rather than two files fighting over the same
+    # priority, this takes whichever size is larger and lets both be satisfied
+    # by it — hibernation's size is a FLOOR (it must hold an image of RAM),
+    # headroom's is a preference.
+    #
+    # One file inside the root filesystem, so it is covered by whatever
+    # encrypts root — which is the entire reason this is a swapFILE and not a
+    # swap partition.
     #
     # No `resume_offset` and no boot.resumeDevice: with
     # boot.initrd.systemd.enable (already on here), systemd-sleep picks the
     # swap area itself and records it in the HibernateLocation EFI variable,
     # which systemd-hibernate-resume reads at boot. The old filefrag dance is
     # only needed for a scripted initrd — docs/POWER.md keeps it as a fallback.
-    swapDevices = lib.mkIf cfg.hibernate.enable [
-      {
+    swapDevices =
+      let
+        sizes =
+          lib.optional (cfg.swapfile.sizeMiB != null) cfg.swapfile.sizeMiB
+          ++ lib.optional cfg.hibernate.enable cfg.hibernate.swapSizeMiB;
+      in
+      lib.optional (sizes != [ ]) {
         device = "/swapfile";
-        size = cfg.hibernate.swapSizeMiB;
-        priority = 0; # below zram's 5 — see swapSizeMiB above
-      }
-    ];
+        size = lib.foldl' lib.max 0 sizes;
+        priority = 0; # below zram's 5 — see swapfile.sizeMiB above
+      };
   };
 }

@@ -28,12 +28,58 @@
   # about where to put it: it trades a little CPU for effective capacity, which
   # is the right trade on a machine with cores to spare and 16G of RAM.
   #
+  # It is NOT a substitute for real swap, and reading the paragraph above as
+  # though it were cost a session on 2026-11-10: "effective capacity" is
+  # stretch, not headroom. zram compresses pages into the same RAM they came
+  # from, so when it fills there is no floor underneath — free swap reached
+  # 204 KiB of 7.5G and the kernel started killing. my.power.swapfile.sizeMiB
+  # (modules/nixos/power.nix) is the floor, pinned below this one so the order
+  # stays "compress first, spill to disk only when that is not enough".
+  #
   # This deliberately does NOT enable hibernation — you cannot resume from
   # compressed swap that lives in the RAM you just powered down. That needs a
   # real swap device sized to RAM plus a resume kernel arg, which is a per-host
   # disk-layout decision and belongs in hosts/<host>/ once the real hardware
   # config exists.
   zramSwap.enable = true;
+
+  # Let systemd-oomd act BEFORE the kernel has to.
+  #
+  # oomd runs by default and has two independent criteria, and on 2026-11-10 it
+  # was armed with neither where it mattered: `oomctl` showed an empty "Swap
+  # Monitored CGroups" list all through the exhaustion. Both criteria only apply
+  # to cgroups that opt in, and nothing had. The one component whose job is to
+  # intervene early sat and watched the kernel's last-resort killer do it late
+  # and bluntly instead.
+  #
+  # The two are NOT interchangeable, which is easy to miss because one NixOS
+  # option sounds like it covers both:
+  #
+  #   enableUserSlices sets ManagedOOMMemoryPressure=kill (at 80%) on
+  #   user.slice and the user manager's own slices. That is the PRESSURE
+  #   criterion: it fires on stall — time processes actually spend waiting on
+  #   memory — which is the better signal of the two, because it does not care
+  #   how the shortfall is spelled.
+  #
+  #   ManagedOOMSwap=kill below is the SWAP criterion, which enableUserSlices
+  #   does NOT set (nixos/modules/system/boot/systemd/oomd.nix — checked, not
+  #   assumed). It fires once swap passes oomd's 90% limit, and swap exhaustion
+  #   was this incident's actual signature: 204 KiB free of 7.5G. Cheap to arm
+  #   and it covers the case that already happened once, so arm it.
+  #
+  # Either way the difference is not WHETHER something dies but when and which:
+  # oomd picks by cgroup while the machine is still responsive, where the kernel
+  # waits for a hard allocation failure and then kills whatever scores worst —
+  # which here meant a Chromium renderer whose scope took nine agent panes with
+  # it. Agent-holding cgroups set ManagedOOMPreference=avoid to stay off the
+  # shortlist; see modules/home/herdr.nix.
+  #
+  # Operational note, learned the tedious way: oomd picks these up on RESTART,
+  # not on a daemon-reload. After a switch that changes them, `oomctl` can show
+  # empty monitor lists until `systemctl restart systemd-oomd` — which looks
+  # exactly like the settings not working.
+  systemd.oomd.enableUserSlices = true;
+  systemd.slices.user.sliceConfig.ManagedOOMSwap = "kill";
 
   # Some firmware/drivers are unfree. Comment out to stay fully free.
   nixpkgs.config.allowUnfree = true;

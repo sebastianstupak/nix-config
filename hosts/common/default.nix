@@ -87,6 +87,11 @@
     # description in modules/nixos/remote.nix.
     clients.enable = true;
 
+    # Sunshine directly on the home LAN (wired NICs, 192.168.1.0/24 only), so
+    # Moonlight at home skips the WireGuard overlay. Rationale and scope:
+    # my.remote.lan in modules/nixos/remote.nix.
+    lan.enable = true;
+
     # Client keys. One line per machine you connect FROM — add the Windows and
     # macOS ones here as they appear, rather than appending to
     # ~/.ssh/authorized_keys on each host and losing it at the next reinstall.

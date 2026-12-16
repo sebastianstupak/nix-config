@@ -384,12 +384,23 @@ in
     # chain is flushed on every reload, so no matching extraStopCommands needed.
     # IPv4 only because the subnet is IPv4; v6 stays overlay-only.
     networking.firewall.extraCommands = lib.mkIf cfg.lan.enable (
-      lib.concatMapStrings (
-        { proto, port }:
-        ''
-          iptables -w -A nixos-fw -i ${cfg.lan.interfacePattern} -s ${cfg.lan.subnet} -p ${proto} --dport ${toString port} -j nixos-fw-accept
-        ''
-      ) (map (port: { proto = "tcp"; inherit port; }) sunshineTcp ++ map (port: { proto = "udp"; inherit port; }) sunshineUdp)
+      lib.concatMapStrings
+        (
+          { proto, port }:
+          ''
+            iptables -w -A nixos-fw -i ${cfg.lan.interfacePattern} -s ${cfg.lan.subnet} -p ${proto} --dport ${toString port} -j nixos-fw-accept
+          ''
+        )
+        (
+          map (port: {
+            proto = "tcp";
+            inherit port;
+          }) sunshineTcp
+          ++ map (port: {
+            proto = "udp";
+            inherit port;
+          }) sunshineUdp
+        )
     );
 
     # Hardcoded to the primary user, like the rest of this config — the user is

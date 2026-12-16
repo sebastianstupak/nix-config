@@ -31,6 +31,23 @@
     #   nix eval --raw github:NixOS/nixpkgs/nixos-26.05#netbird.version
     nixpkgs-netbird.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
+    # Unstable, for claude-code ONLY. nixos-26.05 ships 2.1.223; Remote Control
+    # (sessions created from claude.ai/code or the phone, which the nettify
+    # profile relies on) refuses to start below 2.1.228 and tells you to run
+    # `claude update` — advice a Nix install cannot take, because the binary
+    # lives in the read-only store.
+    #
+    # As with netbird, a `nix flake update` does NOT fix it: the nixos-26.05
+    # BRANCH still carries 2.1.223, so bumping the lock changes nothing. Hence
+    # an extra input rather than a lockfile bump. Scoped to the one package via
+    # the wrapper's exec in modules/home/claude-code-profiles.nix.
+    #
+    # Claude Code releases several times a week and stable will lag it by a
+    # whole release cycle, so expect this input to stay. REMOVE IT only if
+    # nixos-26.05 ever catches up — check with
+    #   nix eval --raw github:NixOS/nixpkgs/nixos-26.05#claude-code.version
+    nixpkgs-claude-code.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+
     home-manager = {
       url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs";

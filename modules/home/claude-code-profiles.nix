@@ -34,6 +34,7 @@
 # the extras — MCP servers, a pinned account, seed instructions.
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -41,6 +42,23 @@
 let
   cfg = config.my.claude;
   homeDir = config.home.homeDirectory;
+
+  # Unstable, for claude-code ONLY — stable is a release cycle behind and the
+  # lag is what Remote Control's minimum version trips over. See the
+  # `nixpkgs-claude-code` input in flake.nix for why a lockfile bump does not
+  # help and why `claude update` is not an option on a Nix install.
+  #
+  # Imported rather than read off `.legacyPackages`, because claude-code is
+  # UNFREE and that attrset carries no nixpkgs config: only the system's own
+  # `nixpkgs.config` (modules/nixos/core.nix sets allowUnfree) permits it, and
+  # reusing `pkgs.config` is what carries the allowance across the input
+  # boundary. Without it evaluation fails with "Refusing to evaluate package
+  # 'claude-code-…' because it has an unfree license" — the netbird input does
+  # not hit this only because netbird is free.
+  unstable = import inputs.nixpkgs-claude-code {
+    inherit (pkgs.stdenv.hostPlatform) system;
+    inherit (pkgs) config;
+  };
 
   # [ { name = "nettify"; value = <profile>; } ... ], the form every generator
   # below wants — each needs the attribute name as well as the value.
@@ -139,7 +157,7 @@ let
       ${dropInheritedConfigDir}
       fi
 
-      exec ${pkgs.claude-code}/bin/claude "$@"
+      exec ${unstable.claude-code}/bin/claude "$@"
     '';
   };
 

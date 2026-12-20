@@ -301,6 +301,25 @@ in
         '';
       };
     };
+
+    cpuLimitOnAcWatts = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = null;
+      example = 28;
+      description = ''
+        The sustained CPU power limit (PL1) on mains, in watts, written to the
+        firmware's limit (`intel-rapl-mmio:0`). null matches the CPU's own
+        limit (`intel-rapl:0`). A value above the CPU's own limit is capped to
+        it, so this can lower the limit but never raise it past what the CPU
+        allows. On battery the firmware's own value is restored. A host whose
+        firmware sets no such limit (no `intel-rapl-mmio`, e.g. AMD) is not
+        touched, so the option is safe to share.
+
+        Why it exists: HP's firmware on hestia's ZBook Firefly 14 G10 sets
+        that limit to 12 W, plugged in or not, which held the cores at
+        0.8-1.2 GHz under build load. See the service below.
+      '';
+    };
   };
 
   config = {
@@ -514,5 +533,61 @@ in
         size = lib.foldl' lib.max 0 sizes;
         priority = 0; # below zram's 5 — see swapfile.sizeMiB above
       };
+
+    # THE FIRMWARE'S 12 W CPU LIMIT, RAISED ON MAINS (my.power.cpuLimitOnAcWatts).
+    #
+    # The CPU obeys the lower of two sustained power limits (PL1): the one in
+    # its MSR (`intel-rapl:0`, 33 W on hestia) and the one the firmware's DPTF
+    # tables write through MMIO (`intel-rapl-mmio:0`). HP's firmware on the
+    # ZBook Firefly 14 G10 sets the MMIO one to 12 W, plugged in or not, and
+    # exposes no platform_profile to change it. 12 W over 12 busy threads is
+    # 0.8-1.2 GHz, with 73 % CPU busy and no thermal throttling (measured
+    # 2026-12-19): TLP's `performance` preference had nothing to spend.
+    #
+    # On AC this writes the target (the option, capped to the MSR PL1; or the
+    # MSR PL1 itself) into the MMIO limit. On battery it restores the
+    # firmware's value, saved on the first run that sees it below the MSR
+    # limit. Measured at 33 W: a clean Release build ran P-cores at 2.6 GHz and
+    # E-cores at 2.0 GHz, reaching 101 °C and throttling for most of it, so
+    # cooling is the ceiling there. The CPU protects itself at TjMax.
+    # Check with:
+    #   cat /sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw
+    systemd.services.rapl-mmio-pl1 = {
+      description = "Set the firmware CPU power limit on AC (my.power.cpuLimitOnAcWatts)";
+      wantedBy = [
+        "multi-user.target"
+        "post-resume.target"
+      ];
+      after = [ "post-resume.target" ];
+      serviceConfig.Type = "oneshot";
+      script = ''
+        mmio=/sys/class/powercap/intel-rapl-mmio:0
+        msr=/sys/class/powercap/intel-rapl:0
+        saved=/run/rapl-mmio-pl1.firmware
+        want_uw=${if cfg.cpuLimitOnAcWatts == null then "" else toString (cfg.cpuLimitOnAcWatts * 1000000)}
+        [ -e "$mmio/constraint_0_power_limit_uw" ] && [ -e "$msr/constraint_0_power_limit_uw" ] || exit 0
+        msr_uw=$(cat "$msr/constraint_0_power_limit_uw")
+        # Save the firmware's value only while it is still below the MSR one:
+        # if something already raised it (a manual write, an earlier run), what
+        # is there now is not the firmware's, and battery must not get it.
+        if [ ! -e "$saved" ] && [ "$(cat "$mmio/constraint_0_power_limit_uw")" -lt "$msr_uw" ]; then
+          cat "$mmio/constraint_0_power_limit_uw" > "$saved"
+        fi
+        online=0
+        for ac in /sys/class/power_supply/*/; do
+          [ "$(cat "$ac/type" 2>/dev/null)" = Mains ] && [ "$(cat "$ac/online")" = 1 ] && online=1
+        done
+        if [ "$online" = 1 ]; then
+          target=$msr_uw
+          if [ -n "$want_uw" ] && [ "$want_uw" -lt "$msr_uw" ]; then target=$want_uw; fi
+          echo "$target" > "$mmio/constraint_0_power_limit_uw"
+        elif [ -e "$saved" ]; then
+          cat "$saved" > "$mmio/constraint_0_power_limit_uw"
+        fi
+      '';
+    };
+    services.udev.extraRules = ''
+      SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ACTION=="change", RUN+="${pkgs.systemd}/bin/systemctl --no-block restart rapl-mmio-pl1.service"
+    '';
   };
 }

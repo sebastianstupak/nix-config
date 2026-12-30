@@ -41,6 +41,11 @@
   # Make zsh a valid login shell system-wide (configured per-user in home/).
   programs.zsh.enable = true;
 
+  # Run prebuilt, dynamically linked Linux binaries (npm packages such as biome,
+  # esbuild, turbo; Claude Code agents running repo checks) without steam-run.
+  # Without it they fail with "Could not start dynamically linked executable".
+  programs.nix-ld.enable = true;
+
   # --- Secrets (sops-nix) -------------------------------------------------
   # The age key used to decrypt secrets is derived from this host's SSH host key.
   # No secrets are declared yet, so this is currently a no-op. To add one, see

@@ -5,7 +5,14 @@
 # it is the machine that prunes the backup repository.
 { ... }:
 {
-  imports = [ ../common ];
+  imports = [
+    ../common
+
+    # A separate Linux account for the nettify work tree, so its unattended
+    # agents cannot read the rest of this machine. Here and not in ../common
+    # because the tree lives only on this machine. ../../docs/NETTIFY-USER.md
+    ../../modules/nixos/nettify-user.nix
+  ];
 
   # Bringing this machine online end to end — the parts that are NOT
   # declarative (its two SSH keys, the gateway NAT rule, Sunshine pairing) plus

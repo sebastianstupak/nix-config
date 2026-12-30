@@ -126,6 +126,7 @@ secrets/<host>/               Encrypted to that machine + you only — see secre
 docs/                         Workflows a human follows, not module rationale
                               (INSTALL.md, ABLETON.md, ORGS.md, GAMING.md,
                               MUSIC.md, BACKUP.md, POWER.md, REMOTE.md, GATHR.md,
+                              NETTIFY-USER.md,
                               ZAGREUS.md — the non-declarative half of bringing a
                               host online, and the template for machine #3).
                               A module comment explains

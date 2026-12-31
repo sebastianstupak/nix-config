@@ -50,7 +50,10 @@ let
 
   wrapper = pkgs.writeShellApplication {
     name = "herdr";
-    runtimeInputs = [ pkgs.coreutils ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.systemd # systemctl, to start the session unit below
+    ];
     text = ''
       real=${lib.escapeShellArg "${herdrPkg}/bin/herdr"}
 
@@ -89,9 +92,26 @@ let
       ${orgMatch}
 
       if [ -n "$session" ]; then
+        # Bring the session's server up as a USER UNIT before attaching, so
+        # that herdr connects to an existing server instead of spawning one as
+        # a child of this terminal. See herdr-session@.service below for why
+        # that distinction is the whole point.
+        #
+        # Already running is a no-op, and failure is deliberately not fatal:
+        # herdr still spawns its own server in that case, which is the old
+        # fragile arrangement but strictly better than refusing to start. The
+        # argv below is unchanged by this, which is what keeps the
+        # `herdr-org-sessions` flake check meaningful.
+        systemctl --user start "herdr-session@$session.service" >/dev/null 2>&1 || :
         exec "$real" --session "$session" "$@"
       fi
 
+      # No org matched, so this is the unnamed default session. Deliberately
+      # NOT given a unit: `herdr session list` shows the default session living
+      # in the config root while named ones live under sessions/<name>, so
+      # `--session default` would address a THIRD, empty session rather than
+      # this one. The orgs are where the long-running agents are, and they are
+      # covered above.
       exec "$real" "$@"
     '';
   };
@@ -114,5 +134,85 @@ in
     # installed alongside it, because two would collide on bin/herdr and which
     # one won would depend on profile ordering.
     home.packages = [ wrapper ];
+
+    # The session server as a unit of its own, rather than a child of whichever
+    # terminal happened to start it.
+    #
+    # This is what makes the promise in this module's header actually hold.
+    # herdr already splits a long-lived server holding the panes from a client
+    # that renders them — but the server is spawned BY the first client, so it
+    # inherits that terminal's systemd scope and cgroup. Everything that kills
+    # the scope kills the server, and "the window went away" is precisely the
+    # case the split exists to survive.
+    #
+    # Not hypothetical. On 2026-11-10 the kernel oom-killed a single Chromium
+    # renderer inside an org window; systemd's default OOMPolicy=stop then tore
+    # down the surface scope, and the server went with it — nine panes, four
+    # mid-task agents, 90 seconds of SIGTERM and then SIGKILL. The drop-in in
+    # modules/home/terminal.nix stops that particular amplification; this stops
+    # every other route to the same outcome, including a compositor crash and a
+    # window closed by something less polite than its close button.
+    #
+    # Started on demand by the wrapper above rather than wanted by a target: an
+    # org's server should exist because you went to that org, not because you
+    # logged in. And deliberately NOT PartOf=graphical-session.target —
+    # outliving the session that started it is the entire feature.
+    systemd.user.services."herdr-session@" = {
+      Unit = {
+        Description = "herdr session server: %i";
+        Documentation = "https://herdr.dev";
+
+        # systemd's built-in storm guard is 5 starts per 10s, which RestartSec
+        # below never trips — so it is spelled out instead of inherited. Five
+        # attempts, then stay down and leave one legible failure in the journal.
+        StartLimitIntervalSec = "5min";
+        StartLimitBurst = 5;
+      };
+
+      Service = {
+        Type = "simple";
+        ExecStart = "${herdrPkg}/bin/herdr --session %i server";
+
+        # Let herdr persist session.json and hang the panes up in order, rather
+        # than having systemd signal the process group from the outside. An
+        # explicit `systemctl --user stop` DOES end the session and its panes —
+        # that is the honest meaning of stopping this unit.
+        ExecStop = "${herdrPkg}/bin/herdr --session %i server stop";
+
+        # An agent in one pane running out of memory must not take the server,
+        # and therefore every OTHER pane, down with it. Same reasoning as the
+        # ghostty drop-in and the more important of the two: this process is
+        # the one holding the work.
+        OOMPolicy = "continue";
+
+        # Moving the server out of the terminal's cgroup has a cost worth
+        # paying attention to: the panes' memory now accumulates HERE, which
+        # makes this the fattest cgroup under user.slice and therefore the
+        # obvious victim for the systemd-oomd swap rule turned on in
+        # modules/nixos/core.nix. Having fixed one way to lose every agent at
+        # once, it would be careless to open another.
+        #
+        # `avoid` is a preference, not immunity — oomd still kills here if
+        # there is nothing else to pick. It works by setting a user.oomd_avoid
+        # xattr on the cgroup, which needs no privilege for a user unit;
+        # verified present with `getfattr -d` on the live cgroup rather than
+        # assumed from the manual.
+        ManagedOOMPreference = "avoid";
+
+        # This is the thing we are trying to keep alive, so bring it back when
+        # it dies — but see StartLimitBurst: a server that cannot start fails
+        # identically every time, and a restart loop would bury the reason.
+        Restart = "on-failure";
+        RestartSec = "5s";
+
+        # User units get a minimal PATH, and herdr shells out — it detects
+        # which agent a pane is running by inspecting processes, and the panes
+        # themselves need a profile to start from. The panes' zsh rebuilds its
+        # own PATH on top of this; this is for herdr itself.
+        Environment = [
+          "PATH=${config.home.profileDirectory}/bin:/run/current-system/sw/bin"
+        ];
+      };
+    };
   };
 }

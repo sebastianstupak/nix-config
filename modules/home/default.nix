@@ -11,6 +11,7 @@
     ./proton.nix
     ./media.nix
     ./music.nix
+    ./blender.nix
     ./comms.nix
     ./orgs.nix
     ./org.nix
@@ -29,6 +30,7 @@
     ./waybar.nix
     ./notifications.nix
     ./battery.nix
+    ./mcn-usage.nix
     ./calendar.nix
     ./mono-icons.nix
   ];

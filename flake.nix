@@ -31,6 +31,23 @@
     #   nix eval --raw github:NixOS/nixpkgs/nixos-26.05#netbird.version
     nixpkgs-netbird.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
+    # Unstable, for claude-code ONLY. nixos-26.05 ships 2.1.223; Remote Control
+    # (sessions created from claude.ai/code or the phone, which the nettify
+    # profile relies on) refuses to start below 2.1.228 and tells you to run
+    # `claude update` — advice a Nix install cannot take, because the binary
+    # lives in the read-only store.
+    #
+    # As with netbird, a `nix flake update` does NOT fix it: the nixos-26.05
+    # BRANCH still carries 2.1.223, so bumping the lock changes nothing. Hence
+    # an extra input rather than a lockfile bump. Scoped to the one package via
+    # the wrapper's exec in modules/home/claude-code-profiles.nix.
+    #
+    # Claude Code releases several times a week and stable will lag it by a
+    # whole release cycle, so expect this input to stay. REMOVE IT only if
+    # nixos-26.05 ever catches up — check with
+    #   nix eval --raw github:NixOS/nixpkgs/nixos-26.05#claude-code.version
+    nixpkgs-claude-code.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+
     home-manager = {
       url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -237,6 +254,37 @@
               echo "  ok: terminal app-id is $cls"
               touch $out
             '';
+
+        # claude-code comes from unstable, but its wrapper prefixes
+        # LD_LIBRARY_PATH, which every child inherits (MCP servers, Chromium).
+        # A library there built against a newer glibc than the system's breaks
+        # every stable program that loads it ("GLIBC_2.43 not found"). Assert
+        # each library dir on that path links only the system glibc.
+        claude-code-alsa =
+          let
+            hm = self.nixosConfigurations.zagreus.config.home-manager.users.sebastianstupak;
+            sysPkgs = self.nixosConfigurations.zagreus.pkgs;
+          in
+          pkgs.runCommand "claude-code-alsa-check" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''
+            wrapper=${hm.my.claude.package}/bin/claude
+            want=${sysPkgs.glibc}
+            dirs=$(grep -o "LD_LIBRARY_PATH'\?:\?'\?[^ ]*" "$wrapper" | grep -o '/nix/store/[^:'"'"' ]*' | sort -u)
+            test -n "$dirs" || { echo "no LD_LIBRARY_PATH entry found in $wrapper" >&2; exit 1; }
+            for d in $dirs; do
+              for lib in "$d"/*.so*; do
+                [ -f "$lib" ] || continue
+                for g in $(grep -ao '/nix/store/[a-z0-9]\{32\}-glibc-[0-9][0-9.-]*' "$lib" | sort -u); do
+                  if [ "$g" != "$want" ]; then
+                    echo "$lib links $g, but the system glibc is $want." >&2
+                    echo "override that library from pkgs in modules/home/claude-code-profiles.nix." >&2
+                    exit 1
+                  fi
+                done
+              done
+              echo "  ok: $d"
+            done
+            touch $out
+          '';
 
         # The herdr wrapper rewrites ARGUMENTS rather than setting an
         # environment variable, which makes it easy to break: inject --session

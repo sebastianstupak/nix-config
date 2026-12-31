@@ -228,6 +228,31 @@ in
       '';
     };
 
+    swapfile.sizeMiB = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = null;
+      example = 24576;
+      description = ''
+        Size of /swapfile in MiB, for general-purpose memory headroom. Null
+        means no swapfile — zram alone, which is what this machine had when it
+        ran out of memory on 2026-11-10.
+
+        zramSwap (modules/nixos/core.nix) is NOT headroom. It is compressed
+        swap that lives in the RAM it is swapping out of: it stretches what
+        fits, it does not add capacity, and when it fills there is nothing
+        underneath. That is how a 16G laptop reached 204 KiB of free swap out
+        of 7.5G and handed a window to the OOM killer.
+
+        This file sits BELOW zram (priority 0 against zram's 5), so the order
+        is still "compress first, touch the disk only when that is not enough"
+        — the disk is the floor, not the first resort.
+
+        Unlike hibernate.swapSizeMiB this has no required size: it is headroom,
+        so more is better and any amount helps. Both settings name the same
+        /swapfile and the larger wins — see swapDevices below.
+      '';
+    };
+
     hibernate = {
       enable = lib.mkEnableOption ''
         suspend-to-disk, so that losing power keeps the session.
@@ -250,12 +275,19 @@ in
           hold the image, and the image is bounded by how much memory is in use
           — so RAM-sized is the only size that always works.
 
-          This is NOT general-purpose swap. zramSwap (modules/nixos/core.nix)
-          sits at priority 5 and absorbs normal memory pressure; this file is
-          pinned to priority 0 so the kernel only reaches it under genuine
-          exhaustion, which keeps it free for the hibernation image. systemd
-          skips zram devices when choosing where to hibernate, so the two
-          cannot fight over the job.
+          zramSwap (modules/nixos/core.nix) sits at priority 5 and absorbs
+          normal memory pressure; /swapfile is pinned to priority 0 so the
+          kernel only reaches it under genuine exhaustion. systemd skips zram
+          devices when choosing where to hibernate, so the two cannot fight
+          over the job.
+
+          This shares /swapfile with swapfile.sizeMiB and the larger size wins
+          (swapDevices below). The sharing is safe in the direction that
+          matters — a file sized to hold an image of RAM is more than enough to
+          be headroom — but note the reverse: everyday swap traffic means the
+          file is not sitting empty waiting for an image. It does not need to
+          be. The kernel frees swap as it writes the hibernation image, and the
+          image is bounded by memory in USE, which is what RAM-sized covers.
         '';
       };
 
@@ -268,6 +300,25 @@ in
           to an unencrypted disk. Do not set it on a laptop.
         '';
       };
+    };
+
+    cpuLimitOnAcWatts = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = null;
+      example = 28;
+      description = ''
+        The sustained CPU power limit (PL1) on mains, in watts, written to the
+        firmware's limit (`intel-rapl-mmio:0`). null matches the CPU's own
+        limit (`intel-rapl:0`). A value above the CPU's own limit is capped to
+        it, so this can lower the limit but never raise it past what the CPU
+        allows. On battery the firmware's own value is restored. A host whose
+        firmware sets no such limit (no `intel-rapl-mmio`, e.g. AMD) is not
+        touched, so the option is safe to share.
+
+        Why it exists: HP's firmware on hestia's ZBook Firefly 14 G10 sets
+        that limit to 12 W, plugged in or not, which held the cores at
+        0.8-1.2 GHz under build load. See the service below.
+      '';
     };
   };
 
@@ -454,21 +505,89 @@ in
       restartTriggers = [ config.environment.etc."systemd/logind.conf".source ];
     };
 
-    # The hibernation target. One file inside the root filesystem, so it is
-    # covered by whatever encrypts root — which is the entire reason this is
-    # a swapFILE and not a swap partition.
+    # One swapfile, serving both callers. It is the hibernation target when
+    # hibernate.enable is set and plain headroom when swapfile.sizeMiB is, and
+    # the two are not alternatives: headroom that is large enough to hibernate
+    # into is still headroom. So rather than two files fighting over the same
+    # priority, this takes whichever size is larger and lets both be satisfied
+    # by it — hibernation's size is a FLOOR (it must hold an image of RAM),
+    # headroom's is a preference.
+    #
+    # One file inside the root filesystem, so it is covered by whatever
+    # encrypts root — which is the entire reason this is a swapFILE and not a
+    # swap partition.
     #
     # No `resume_offset` and no boot.resumeDevice: with
     # boot.initrd.systemd.enable (already on here), systemd-sleep picks the
     # swap area itself and records it in the HibernateLocation EFI variable,
     # which systemd-hibernate-resume reads at boot. The old filefrag dance is
     # only needed for a scripted initrd — docs/POWER.md keeps it as a fallback.
-    swapDevices = lib.mkIf cfg.hibernate.enable [
-      {
+    swapDevices =
+      let
+        sizes =
+          lib.optional (cfg.swapfile.sizeMiB != null) cfg.swapfile.sizeMiB
+          ++ lib.optional cfg.hibernate.enable cfg.hibernate.swapSizeMiB;
+      in
+      lib.optional (sizes != [ ]) {
         device = "/swapfile";
-        size = cfg.hibernate.swapSizeMiB;
-        priority = 0; # below zram's 5 — see swapSizeMiB above
-      }
-    ];
+        size = lib.foldl' lib.max 0 sizes;
+        priority = 0; # below zram's 5 — see swapfile.sizeMiB above
+      };
+
+    # THE FIRMWARE'S 12 W CPU LIMIT, RAISED ON MAINS (my.power.cpuLimitOnAcWatts).
+    #
+    # The CPU obeys the lower of two sustained power limits (PL1): the one in
+    # its MSR (`intel-rapl:0`, 33 W on hestia) and the one the firmware's DPTF
+    # tables write through MMIO (`intel-rapl-mmio:0`). HP's firmware on the
+    # ZBook Firefly 14 G10 sets the MMIO one to 12 W, plugged in or not, and
+    # exposes no platform_profile to change it. 12 W over 12 busy threads is
+    # 0.8-1.2 GHz, with 73 % CPU busy and no thermal throttling (measured
+    # 2026-12-19): TLP's `performance` preference had nothing to spend.
+    #
+    # On AC this writes the target (the option, capped to the MSR PL1; or the
+    # MSR PL1 itself) into the MMIO limit. On battery it restores the
+    # firmware's value, saved on the first run that sees it below the MSR
+    # limit. Measured at 33 W: a clean Release build ran P-cores at 2.6 GHz and
+    # E-cores at 2.0 GHz, reaching 101 °C and throttling for most of it, so
+    # cooling is the ceiling there. The CPU protects itself at TjMax.
+    # Check with:
+    #   cat /sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw
+    systemd.services.rapl-mmio-pl1 = {
+      description = "Set the firmware CPU power limit on AC (my.power.cpuLimitOnAcWatts)";
+      wantedBy = [
+        "multi-user.target"
+        "post-resume.target"
+      ];
+      after = [ "post-resume.target" ];
+      serviceConfig.Type = "oneshot";
+      script = ''
+        mmio=/sys/class/powercap/intel-rapl-mmio:0
+        msr=/sys/class/powercap/intel-rapl:0
+        saved=/run/rapl-mmio-pl1.firmware
+        want_uw=${if cfg.cpuLimitOnAcWatts == null then "" else toString (cfg.cpuLimitOnAcWatts * 1000000)}
+        [ -e "$mmio/constraint_0_power_limit_uw" ] && [ -e "$msr/constraint_0_power_limit_uw" ] || exit 0
+        msr_uw=$(cat "$msr/constraint_0_power_limit_uw")
+        # Save the firmware's value only while it is still below the MSR one:
+        # if something already raised it (a manual write, an earlier run), what
+        # is there now is not the firmware's, and battery must not get it.
+        if [ ! -e "$saved" ] && [ "$(cat "$mmio/constraint_0_power_limit_uw")" -lt "$msr_uw" ]; then
+          cat "$mmio/constraint_0_power_limit_uw" > "$saved"
+        fi
+        online=0
+        for ac in /sys/class/power_supply/*/; do
+          [ "$(cat "$ac/type" 2>/dev/null)" = Mains ] && [ "$(cat "$ac/online")" = 1 ] && online=1
+        done
+        if [ "$online" = 1 ]; then
+          target=$msr_uw
+          if [ -n "$want_uw" ] && [ "$want_uw" -lt "$msr_uw" ]; then target=$want_uw; fi
+          echo "$target" > "$mmio/constraint_0_power_limit_uw"
+        elif [ -e "$saved" ]; then
+          cat "$saved" > "$mmio/constraint_0_power_limit_uw"
+        fi
+      '';
+    };
+    services.udev.extraRules = ''
+      SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ACTION=="change", RUN+="${pkgs.systemd}/bin/systemctl --no-block restart rapl-mmio-pl1.service"
+    '';
   };
 }

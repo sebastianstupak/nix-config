@@ -57,6 +57,38 @@
     };
   };
 
+  # One process running out of memory must not take the whole window with it.
+  #
+  # Ghostty 1.2+ puts every surface in its own transient systemd scope
+  # (`app-ghostty-surface-transient-<pid>.scope`), and systemd's
+  # DefaultOOMPolicy is `stop`: when the KERNEL oom-killer kills ANY single
+  # process in a scope, systemd then tears down the ENTIRE scope. The kernel's
+  # choice is usually a deliberately sacrificial one — Chromium nices its
+  # renderers to oom_score_adj=300 precisely so they die first — so the policy
+  # turns a survivable event into a catastrophic one.
+  #
+  # On 2026-11-10 that cost an org window: one oom-killed Chromium renderer
+  # under a Playwright run, and systemd stopped the surface scope holding nine
+  # herdr panes and four mid-task agents. `OOMPolicy=continue` leaves the
+  # kernel's kill as the only casualty. modules/home/herdr.nix fixes the other
+  # half of that incident — the server should not have been in here at all.
+  #
+  # MemoryHigh is the companion guardrail: not a kill, a throttle. Above it the
+  # kernel reclaims this scope's pages aggressively instead of letting one
+  # window starve the machine (the scope above peaked at 10.8G of 16G RAM, plus
+  # 5.2G of swap, having been alive four days). Raise it if a legitimately
+  # heavy window crawls — it is a soft limit, so nothing fails, it only slows.
+  #
+  # The filename matters: systemd reads drop-ins from every dash-truncated
+  # prefix of a unit name, so `app-ghostty-.scope.d` reaches every surface
+  # scope without naming the pid that only exists at runtime. Verified with
+  # `systemctl --user show <scope> -p OOMPolicy`.
+  xdg.configFile."systemd/user/app-ghostty-.scope.d/oom-policy.conf".text = ''
+    [Scope]
+    OOMPolicy=continue
+    MemoryHigh=8G
+  '';
+
   # Terminal multiplexer. Shell integration is intentionally OFF — enabling it
   # auto-starts zellij on every interactive shell; launch it deliberately instead.
   programs.zellij = {

@@ -32,6 +32,21 @@ let
   # is repeated here against the same documented offsets.
   basePort = config.services.sunshine.settings.port;
   sunshinePorts = map (offset: basePort + offset);
+  # Shared by the overlay rule and the LAN rule (my.remote.lan) so the two
+  # can never disagree about which ports Sunshine is.
+  sunshineTcp = sunshinePorts [
+    (-5)
+    0
+    1
+    21
+  ];
+  sunshineUdp = sunshinePorts [
+    9
+    10
+    11
+    13
+    21
+  ];
 
   # The hyprctl from the package the SESSION runs, not a second Hyprland pulled
   # into the closure for the sake of one binary.
@@ -280,6 +295,48 @@ in
       hardware-encoded path reachable; the rest fall back to Tight and encode
       in software. docs/REMOTE.md has the matrix.
     '';
+
+    lan = {
+      enable = lib.mkEnableOption ''
+        Sunshine on the home LAN directly, not only through the overlay.
+
+        WHY: even with NetBird P2P `host/host` (packets already stay on the
+        switch), the stream still pays for WireGuard — a 1280-byte overlay MTU
+        that Moonlight's video packets fragment against, and on the Windows
+        client a userspace proxy hop (local ICE endpoint 127.0.0.1). From a
+        Wi-Fi client that was the difference between "barely works" and
+        usable. Connecting Moonlight to the plain LAN IP removes all of it.
+
+        SCOPE, so core.nix's café/hotel reasoning still holds: ONLY the Sunshine
+        ports (not SSH, not VNC), ONLY on wired interfaces matching
+        {option}`my.remote.lan.interfacePattern`, and ONLY from
+        {option}`my.remote.lan.subnet`. A Wi-Fi network elsewhere sees nothing.
+        The residual exposure is a foreign WIRED network that happens to use
+        the same subnet — and even there Sunshine streams only to clients
+        paired with a PIN.
+
+        Moonlight then adds the host by its LAN IP — pin it with a DHCP static
+        mapping on the gateway so the address does not move. The overlay entry
+        stays as the away-from-home path. See docs/REMOTE.md.
+      '';
+
+      subnet = lib.mkOption {
+        type = lib.types.str;
+        default = "192.168.1.0/24";
+        description = "Source subnet allowed to reach Sunshine on the LAN — the home network.";
+      };
+
+      interfacePattern = lib.mkOption {
+        type = lib.types.str;
+        default = "en+";
+        description = ''
+          iptables interface match (`+` is the wildcard). A pattern rather than a
+          name because the wired NIC is a USB dock whose name encodes the port
+          it is plugged into (hestia: `enp0s13f0u1u1u4`), so it changes when the
+          cable moves. `en+` = every wired NIC, never `wl*` Wi-Fi.
+        '';
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -315,21 +372,36 @@ in
       allowedTCPPorts = [
         22
       ]
-      ++ sunshinePorts [
-        (-5)
-        0
-        1
-        21
-      ]
+      ++ sunshineTcp
       ++ lib.optional cfg.vnc.enable 5900;
-      allowedUDPPorts = sunshinePorts [
-        9
-        10
-        11
-        13
-        21
-      ];
+      allowedUDPPorts = sunshineUdp;
     };
+
+    # Sunshine on the home LAN (my.remote.lan). Not expressible with
+    # `networking.firewall.interfaces`, which takes exact names and has no
+    # source-address match — hence raw rules. They land in nixos-fw BEFORE its
+    # final log-refuse rule (checked in the generated firewall-start), and the
+    # chain is flushed on every reload, so no matching extraStopCommands needed.
+    # IPv4 only because the subnet is IPv4; v6 stays overlay-only.
+    networking.firewall.extraCommands = lib.mkIf cfg.lan.enable (
+      lib.concatMapStrings
+        (
+          { proto, port }:
+          ''
+            iptables -w -A nixos-fw -i ${cfg.lan.interfacePattern} -s ${cfg.lan.subnet} -p ${proto} --dport ${toString port} -j nixos-fw-accept
+          ''
+        )
+        (
+          map (port: {
+            proto = "tcp";
+            inherit port;
+          }) sunshineTcp
+          ++ map (port: {
+            proto = "udp";
+            inherit port;
+          }) sunshineUdp
+        )
+    );
 
     # Hardcoded to the primary user, like the rest of this config — the user is
     # declared by name in hosts/common/default.nix too.

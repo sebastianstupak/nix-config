@@ -34,6 +34,7 @@
 # the extras — MCP servers, a pinned account, seed instructions.
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -41,6 +42,36 @@
 let
   cfg = config.my.claude;
   homeDir = config.home.homeDirectory;
+
+  # Unstable, for claude-code ONLY — stable is a release cycle behind and the
+  # lag is what Remote Control's minimum version trips over. See the
+  # `nixpkgs-claude-code` input in flake.nix for why a lockfile bump does not
+  # help and why `claude update` is not an option on a Nix install.
+  #
+  # Imported rather than read off `.legacyPackages`, because claude-code is
+  # UNFREE and that attrset carries no nixpkgs config: only the system's own
+  # `nixpkgs.config` (modules/nixos/core.nix sets allowUnfree) permits it, and
+  # reusing `pkgs.config` is what carries the allowance across the input
+  # boundary. Without it evaluation fails with "Refusing to evaluate package
+  # 'claude-code-…' because it has an unfree license" — the netbird input does
+  # not hit this only because netbird is free.
+  unstable = import inputs.nixpkgs-claude-code {
+    inherit (pkgs.stdenv.hostPlatform) system;
+    inherit (pkgs) config;
+  };
+
+  # The unstable claude-code, but with alsa-lib from THIS system's nixpkgs.
+  # Its nixpkgs wrapper does `--prefix LD_LIBRARY_PATH : <alsa-lib>/lib`, and
+  # every child of claude inherits that: MCP servers, and through them
+  # Chromium. Unstable's alsa-lib is built against unstable's newer glibc, so a
+  # stable program that loads libasound.so.2 from it (Chromium for the
+  # Playwright MCP, ffmpeg, sox) dies with "GLIBC_2.43 not found". The reverse
+  # direction is safe: a library built against an older glibc loads fine in a
+  # process with a newer one, so stable alsa-lib works for claude itself too.
+  # Same soname, so voice input is unaffected. Only the wrapper is rebuilt;
+  # the claude binary is the same fixed-output fetch. The `claude-code-alsa`
+  # flake check fails when the two glibcs drift apart again.
+  claudeCode = unstable.claude-code.override { inherit (pkgs) alsa-lib; };
 
   # [ { name = "nettify"; value = <profile>; } ... ], the form every generator
   # below wants — each needs the attribute name as well as the value.
@@ -139,7 +170,7 @@ let
       ${dropInheritedConfigDir}
       fi
 
-      exec ${pkgs.claude-code}/bin/claude "$@"
+      exec ${claudeCode}/bin/claude "$@"
     '';
   };
 
@@ -256,6 +287,17 @@ in
       '';
     };
 
+    package = lib.mkOption {
+      internal = true;
+      readOnly = true;
+      type = lib.types.package;
+      default = claudeCode;
+      description = ''
+        The claude-code package the `claude` wrapper execs. Exposed only so the
+        `claude-code-alsa` flake check can inspect its LD_LIBRARY_PATH.
+      '';
+    };
+
     configDirs = lib.mkOption {
       internal = true;
       type = lib.types.listOf lib.types.str;
@@ -335,6 +377,31 @@ in
 
           state=${lib.escapeShellArg "${profile.configDir}/.claude.json"}
           [ -s "$state" ] || echo '{}' > "$state"
+
+          # herdr's session hook, once per profile.
+          #
+          # Claude Code tells herdr which session a pane is running through a
+          # SessionStart hook, and herdr persists that id — which is the only
+          # reason a lost server can bring an agent BACK rather than hand over
+          # an empty shell. The installer writes into $CLAUDE_CONFIG_DIR, so it
+          # has to run once for every profile, and nothing was running it: the
+          # hook existed only in ~/.claude and in whichever profile someone had
+          # installed it from by hand.
+          #
+          # The cost of that gap, on 2026-11-10: of eight panes lost to the OOM
+          # in modules/home/herdr.nix, the three under the profile that happened
+          # to have the hook came back with their agents resumed, and the five
+          # under profiles that did not came back as bare shells. Their session
+          # ids were still on disk under $CLAUDE_CONFIG_DIR/projects and had to
+          # be matched back to tabs by reading the transcripts.
+          #
+          # Idempotent — the installer reports "current" and rewrites nothing
+          # when the hook is already at its latest version. Non-fatal, because a
+          # profile that cannot take the hook is worth a warning and a working
+          # activation, not a failed switch.
+          CLAUDE_CONFIG_DIR=${lib.escapeShellArg profile.configDir} \
+            ${lib.getExe config.my.herdr.package} integration install claude >/dev/null \
+            || echo "claude-code: ${name} herdr session hook not installed" >&2
 
           ${mcp}
           ${seed}

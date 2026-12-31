@@ -128,6 +128,21 @@
   services.tlp.enable = true;
   powerManagement.enable = true;
 
+  # On mains, ask the CPU for throughput rather than efficiency. TLP's default
+  # energy-performance preference on AC is `balance_performance`, and under a
+  # sustained multi-process build-and-test load hestia's i7-1355U sat at
+  # 0.4-1.9 GHz against 5.0 (P-cores) / 3.7 (E-cores) maximum (measured
+  # 2026-12-19). Battery keeps TLP's default (`balance_power`); only the
+  # plugged-in case changes. On its own this changed nothing on hestia: the
+  # clock was held by the firmware power limit (my.power.cpuLimitOnAcWatts in
+  # modules/nixos/power.nix), not by this preference.
+  # Check with:
+  #   cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference
+  services.tlp.settings.CPU_ENERGY_PERF_POLICY_ON_AC = "performance";
+
+  # The firmware's CPU power limit on mains is policy, so it lives in
+  # modules/nixos/power.nix (`my.power.cpuLimitOnAcWatts`).
+
   # PCIe autosuspend ON AC TOO, which is not TLP's default and is the only
   # reason anything idle can actually power down while plugged in.
   #

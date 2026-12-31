@@ -88,6 +88,11 @@
     # description in modules/nixos/remote.nix.
     clients.enable = true;
 
+    # Sunshine directly on the home LAN (wired NICs, 192.168.1.0/24 only), so
+    # Moonlight at home skips the WireGuard overlay. Rationale and scope:
+    # my.remote.lan in modules/nixos/remote.nix.
+    lan.enable = true;
+
     # Client keys. One line per machine you connect FROM — add the Windows and
     # macOS ones here as they appear, rather than appending to
     # ~/.ssh/authorized_keys on each host and losing it at the next reinstall.
@@ -156,7 +161,8 @@
   # closed, so mains is the normal state and reachability costs nothing — while
   # unplugging means the machine is going in a bag, where `remoteAccess` on its
   # own would run the battery flat with no hibernation target to fall back on
-  # (ext4 root, zram-only swap on both hosts).
+  # (ext4 root, and my.power.hibernate stays off on both hosts — the swapfile
+  # below is headroom, not a resume target).
   #
   # This deliberately makes reachability depend on the charger being in, which
   # modules/nixos/power.nix once argued against. That argument is preserved
@@ -171,6 +177,16 @@
   # scanning out, so KMS capture keeps working with the lid down. See
   # my.power.lidBacklightOff.
   my.power.lidBacklightOff = true;
+
+  # Real swap under zram, because zram is not headroom — see
+  # my.power.swapfile.sizeMiB and the zramSwap note in modules/nixos/core.nix.
+  #
+  # 24G against 16G of RAM: enough that a Chromium fleet and a big build on top
+  # of the usual dev containers spill to disk instead of exhausting the machine,
+  # and small enough to not think about on either host's root filesystem. Shared
+  # rather than per-host because unlike a hibernation image this has no required
+  # size — it is not derived from RAM, so it does not need to know the machine.
+  my.power.swapfile.sizeMiB = 24576;
 
   # Backups. One shared restic repository for every machine here — restic
   # deduplicates across the whole thing, so the licensed artifacts and dotfiles

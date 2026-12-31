@@ -461,6 +461,31 @@ remote gets a dedicated empty one. Here workspaces 1–9 *are* the orgs
 (`modules/home/orgs.nix`), so an empty remote workspace is the opposite of
 useful.
 
+### At home: connect on the LAN, not the overlay
+
+`my.remote.lan` (on for every host in `hosts/common`) opens the Sunshine ports —
+only those — on wired NICs (`en+`) to clients from `192.168.1.0/24`. At home, add
+a **second** Moonlight host entry by LAN IP and use it instead of the overlay one:
+
+| Host | LAN IP | Away from home |
+|---|---|---|
+| hestia | `192.168.1.128` | `hestia.netbird.cloud` |
+| zagreus | `192.168.1.241` | `zagreus.netbird.cloud` |
+
+Pin both with **DHCP static mappings** in OPNsense (Services → DHCPv4 → LAN), or
+the entries break on the next lease change. No re-pairing: Moonlight identifies a
+host by Sunshine's unique ID, so adding the LAN address attaches it to the
+already-paired host.
+
+Why bother when NetBird already reports `P2P host/host` (packets stay on the
+switch)? Because the stream still goes through WireGuard: a 1280-byte overlay MTU
+that Moonlight's video packets can fragment against, and on the Windows client a
+userspace proxy hop (its local ICE endpoint shows as `127.0.0.1`). From a Wi-Fi
+client the stream was barely usable. A plain LAN connection avoids all of that.
+
+Verify on the host: `sudo iptables -S nixos-fw | grep 192.168.1.0/24` lists one
+rule per Sunshine port.
+
 ### When the panel is not capturable
 
 Set `my.remote.headlessOutput = true` and rebuild. This creates a virtual output

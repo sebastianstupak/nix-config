@@ -26,7 +26,68 @@
 let
   cfg = config.my.ableton;
 
-  abletonPkgs = inputs.ableton-linux.packages.${pkgs.stdenv.hostPlatform.system};
+  # The upstream package set, with its patch-series check made race-free.
+  #
+  # Upstream (shibco/ableton-linux, locked rev c2092f70) checks every patch
+  # name against the frozen manifest with
+  #
+  #     nix/wine.nix:142      echo "$series" | grep -qx "$relative"
+  #     nix/pipeasio.nix:43   echo "$series" | grep -qx "pipeasio/$(basename $f)"
+  #
+  # stdenv runs hooks under `set -o pipefail`. `grep -q` exits at the first
+  # match, and $series (~6 KB for wine) is written in more than one chunk, so
+  # echo's next write can hit a closed pipe: SIGPIPE, exit 141, and pipefail
+  # fails the pipeline. The build then dies with a misleading "Run
+  # ./scripts/build-audit.sh --freeze to add <patch> to SERIES.sha256" even
+  # though the patch IS in the manifest. It loses the race about 1 build in 3
+  # on a small runner (measured on 1 CPU), almost never on 12 cores — which is
+  # why the laptop built it and the GitHub `build` job did not (DATA-575).
+  #
+  # A here-string has no pipe, so there is nothing to race. -F because these
+  # are file names, not regexes.
+  #
+  # REMOVE when upstream fixes those two lines: `fixCheck` then no longer finds
+  # the text and fails evaluation on purpose, pointing back here, rather than
+  # silently doing nothing.
+  abletonPkgs =
+    let
+      up = inputs.ableton-linux.packages.${pkgs.stdenv.hostPlatform.system};
+
+      fixCheck =
+        where: needle: script:
+        let
+          from = ''echo "$series" | grep -qx "${needle}"'';
+          to = ''grep -qxF -- "${needle}" <<<"$series"'';
+          fixed = builtins.replaceStrings [ from ] [ to ] script;
+        in
+        if fixed == script then
+          throw ''
+            modules/nixos/audio.nix: the ableton-linux ${where} no longer contains
+              ${from}
+            Upstream changed or fixed its patch-series check. Check that the
+            SIGPIPE race is gone, then remove the abletonPkgs override.
+          ''
+        else
+          fixed;
+
+      wine-d2d1-nspa = up.wine-d2d1-nspa.overrideAttrs (o: {
+        postUnpack = fixCheck "wine postUnpack" "$relative" o.postUnpack;
+      });
+
+      pipeasio = (up.pipeasio.override { wine = wine-d2d1-nspa; }).overrideAttrs (o: {
+        prePatch = fixCheck "pipeasio prePatch" "pipeasio/$(basename $f)" o.prePatch;
+      });
+
+      ableton-wine = up.ableton-wine.override {
+        wine = wine-d2d1-nspa;
+        inherit pipeasio;
+      };
+    in
+    {
+      inherit wine-d2d1-nspa pipeasio ableton-wine;
+      inherit (up) ableton-linkd;
+      default = ableton-wine;
+    };
 
   # The upstream prefix script, taken from the LOCKED input rather than invoked
   # as `nix run github:shibco/ableton-linux#setup-prefix`. That form re-resolves

@@ -153,7 +153,7 @@ in
     # real terraform package here collides in home.path and fails the build;
     # the `no-terraform` flake check asserts the shim is what gets installed.
     (pkgs.writeShellScriptBin "terraform" ''
-      echo "terraform: Terraform is not used here: use tofu" >&2
+      echo "Terraform is not used here: use tofu (OpenTofu)." >&2
       exit 1
     '')
 

@@ -296,7 +296,7 @@
               host: self.nixosConfigurations.${host}.config.home-manager.users.sebastianstupak.home.path;
           in
           pkgs.runCommand "no-terraform-check" { } ''
-            want='terraform: Terraform is not used here: use tofu'
+            want='Terraform is not used here: use tofu (OpenTofu).'
             for hp in ${homePath "zagreus"} ${homePath "hestia"}; do
               for args in "" "version" "-help" "init -upgrade"; do
                 # shellcheck disable=SC2086

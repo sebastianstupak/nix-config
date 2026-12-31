@@ -177,6 +177,37 @@
           touch $out
         '';
 
+        # The pinned Multica CLI goes to zagreus only: hestia's copy is owned by
+        # chezmoi, and a second owner would overwrite it on every switch. Assert
+        # the activation step exists on one host and not the other, and that it
+        # installs the pinned store path rather than whatever is on PATH.
+        multica-cli-hosts =
+          let
+            hmOf = host: self.nixosConfigurations.${host}.config.home-manager.users.sebastianstupak;
+            zagreus = hmOf "zagreus";
+            hestia = hmOf "hestia";
+            step = builtins.unsafeDiscardStringContext (zagreus.home.activation.multicaCli.data or "");
+            pkg = "${zagreus.my.multica.cli.package}";
+            pkgPath = builtins.unsafeDiscardStringContext pkg;
+          in
+          assert nixpkgs.lib.assertMsg (
+            zagreus.home.activation ? multicaCli
+          ) "zagreus lost its multicaCli activation step";
+          assert nixpkgs.lib.assertMsg (
+            !(hestia.home.activation ? multicaCli)
+          ) "hestia must not install the Multica CLI (chezmoi owns it there)";
+          assert nixpkgs.lib.assertMsg (nixpkgs.lib.hasInfix "${pkgPath}/bin/multica" step)
+            "multicaCli does not copy the pinned package";
+          pkgs.runCommand "multica-cli-hosts-check" { } ''
+            got=$(${pkg}/bin/multica version)
+            case "$got" in
+              "multica ${zagreus.my.multica.cli.package.version} "*) ;;
+              *) echo "pinned binary reports: $got" >&2; exit 1 ;;
+            esac
+            echo "  ok: zagreus installs multica ${zagreus.my.multica.cli.package.version}, hestia does not"
+            touch $out
+          '';
+
         # The org launcher recognises the windows it started by Wayland app-id,
         # a string it cannot derive from the terminal package (it is compiled
         # in). The package does declare the same id as StartupWMClass, so assert

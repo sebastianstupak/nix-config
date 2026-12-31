@@ -24,6 +24,7 @@
     ./dev.nix
     ./claude-code.nix
     ./claude-code-profiles.nix
+    ./multica-cli.nix
     ./hyprland.nix
     ./waybar.nix
     ./notifications.nix

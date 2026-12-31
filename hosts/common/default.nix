@@ -26,6 +26,7 @@
     ../../modules/nixos/remote.nix # SSH + Sunshine over the overlay (docs/REMOTE.md)
     ../../modules/nixos/backup.nix # restic (inert until my.backup.repository is set)
     ../../modules/nixos/syncthing.nix # peer-to-peer sync (inert until my.syncthing.enable)
+    ../../modules/nixos/multica.nix # pinned Multica CLI switch (inert until my.multica.cli.enable)
     # Pro-audio + Ableton via shibco/ableton-linux. Measured before enabling:
     # 54 derivations built and 587 fetched (917 MiB), of which only
     # ableton-wine and ableton-linkd are real from-source builds — that flake

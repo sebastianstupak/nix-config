@@ -38,6 +38,12 @@
   # set, which is the collision the comment in ../common warns about.
   my.backup.prune = true;
 
+  # THE ONE MACHINE WHOSE MULTICA CLI NIX OWNS. Both agent daemons here run
+  # ~/.local/bin/multica, which was a hand install with no pin. hestia's copy
+  # comes from chezmoi (multica-claude-node), so it must not set this — two
+  # owners of one file. See modules/home/multica-cli.nix.
+  my.multica.cli.enable = true;
+
   # This host's login password.
   #
   # STILL THE SHARED FILE, and deliberately so. The per-host layout and the

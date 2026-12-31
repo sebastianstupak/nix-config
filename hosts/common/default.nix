@@ -393,6 +393,17 @@
     backupFileExtension = "hm-bak";
   };
 
+  # A root-owned python3 at /run/current-system/sw/bin/python3. The managed
+  # Claude Code policy (/etc/claude-code/managed-settings.d/10-standards-guard.json,
+  # written by the standards installer, not by this repo) runs its guard hook
+  # with that ABSOLUTE interpreter, because the per-user one under
+  # /etc/profiles/per-user/<user>/bin is in a profile the user controls and
+  # could be swapped for something that always says "allowed". Do not remove
+  # this while that policy file exists. It is the same python3 as the one
+  # modules/home/dev.nix installs (useGlobalPkgs = true), and the user profile
+  # comes first on PATH, so nothing is shadowed.
+  environment.systemPackages = [ pkgs.python3 ];
+
   # The NixOS release this system was first installed with.
   # Read the docs before ever changing this — do NOT bump it on upgrades.
   system.stateVersion = "26.05";

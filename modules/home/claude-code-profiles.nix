@@ -60,6 +60,19 @@ let
     inherit (pkgs) config;
   };
 
+  # The unstable claude-code, but with alsa-lib from THIS system's nixpkgs.
+  # Its nixpkgs wrapper does `--prefix LD_LIBRARY_PATH : <alsa-lib>/lib`, and
+  # every child of claude inherits that: MCP servers, and through them
+  # Chromium. Unstable's alsa-lib is built against unstable's newer glibc, so a
+  # stable program that loads libasound.so.2 from it (Chromium for the
+  # Playwright MCP, ffmpeg, sox) dies with "GLIBC_2.43 not found". The reverse
+  # direction is safe: a library built against an older glibc loads fine in a
+  # process with a newer one, so stable alsa-lib works for claude itself too.
+  # Same soname, so voice input is unaffected. Only the wrapper is rebuilt;
+  # the claude binary is the same fixed-output fetch. The `claude-code-alsa`
+  # flake check fails when the two glibcs drift apart again.
+  claudeCode = unstable.claude-code.override { inherit (pkgs) alsa-lib; };
+
   # [ { name = "nettify"; value = <profile>; } ... ], the form every generator
   # below wants — each needs the attribute name as well as the value.
   named = lib.mapAttrsToList (name: profile: { inherit name profile; }) cfg.profiles;
@@ -157,7 +170,7 @@ let
       ${dropInheritedConfigDir}
       fi
 
-      exec ${unstable.claude-code}/bin/claude "$@"
+      exec ${claudeCode}/bin/claude "$@"
     '';
   };
 
@@ -271,6 +284,17 @@ in
         Claude Code profiles keyed by short name. See the header of
         modules/home/claude-code-profiles.nix for what a profile is and why the
         switching is done by a PATH wrapper.
+      '';
+    };
+
+    package = lib.mkOption {
+      internal = true;
+      readOnly = true;
+      type = lib.types.package;
+      default = claudeCode;
+      description = ''
+        The claude-code package the `claude` wrapper execs. Exposed only so the
+        `claude-code-alsa` flake check can inspect its LD_LIBRARY_PATH.
       '';
     };
 

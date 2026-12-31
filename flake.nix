@@ -224,6 +224,37 @@
               touch $out
             '';
 
+        # claude-code comes from unstable, but its wrapper prefixes
+        # LD_LIBRARY_PATH, which every child inherits (MCP servers, Chromium).
+        # A library there built against a newer glibc than the system's breaks
+        # every stable program that loads it ("GLIBC_2.43 not found"). Assert
+        # each library dir on that path links only the system glibc.
+        claude-code-alsa =
+          let
+            hm = self.nixosConfigurations.zagreus.config.home-manager.users.sebastianstupak;
+            sysPkgs = self.nixosConfigurations.zagreus.pkgs;
+          in
+          pkgs.runCommand "claude-code-alsa-check" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''
+            wrapper=${hm.my.claude.package}/bin/claude
+            want=${sysPkgs.glibc}
+            dirs=$(grep -o "LD_LIBRARY_PATH'\?:\?'\?[^ ]*" "$wrapper" | grep -o '/nix/store/[^:'"'"' ]*' | sort -u)
+            test -n "$dirs" || { echo "no LD_LIBRARY_PATH entry found in $wrapper" >&2; exit 1; }
+            for d in $dirs; do
+              for lib in "$d"/*.so*; do
+                [ -f "$lib" ] || continue
+                for g in $(grep -ao '/nix/store/[a-z0-9]\{32\}-glibc-[0-9][0-9.-]*' "$lib" | sort -u); do
+                  if [ "$g" != "$want" ]; then
+                    echo "$lib links $g, but the system glibc is $want." >&2
+                    echo "override that library from pkgs in modules/home/claude-code-profiles.nix." >&2
+                    exit 1
+                  fi
+                done
+              done
+              echo "  ok: $d"
+            done
+            touch $out
+          '';
+
         # The herdr wrapper rewrites ARGUMENTS rather than setting an
         # environment variable, which makes it easy to break: inject --session
         # into a subcommand and a working `herdr session list` becomes a usage

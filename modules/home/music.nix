@@ -25,6 +25,24 @@ let
   # API. Worth reporting upstream to nixpkgs; until then it lives here, next to
   # the only thing that uses it, rather than as an overlay for one package.
   muse-hub = pkgs.muse-sounds-manager.overrideAttrs (old: {
+    # Download from the vendor CDN first. nixos-26.05 points `src` only at a
+    # web.archive.org snapshot, which answers HTTP 429 to GitHub Actions
+    # runners, and the package is unfree, so cache.nixos.org has no copy: the
+    # CI build of zagreus failed on it. The versioned muse-cdn file is the same
+    # bytes (same hash). `name` and `hash` are kept as upstream has them, so the
+    # src store path, and with it the whole closure, does not change.
+    #
+    # Drop this `src` when stable nixpkgs no longer fetches from
+    # web.archive.org, or when the version changes (the hash then no longer
+    # matches and the build fails here).
+    src = pkgs.fetchurl {
+      name = "Muse_Sounds_Manager_x64.tar.gz";
+      urls = [
+        "https://muse-cdn.com/muse-sounds-manager/Muse_Sounds_Manager_x64_2.1.1.912.tar.gz"
+        "https://web.archive.org/web/20251226185300if_/https://muse-cdn.com/Muse_Sounds_Manager_x64.tar.gz"
+      ];
+      hash = "sha256-fjdurAqOaiw8qUYm7oO8txHCKrrGSvvnmAxLU84IgSw=";
+    };
     nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.makeWrapper ];
     postFixup = (old.postFixup or "") + ''
       wrapProgram $out/bin/muse-sounds-manager \

@@ -28,6 +28,7 @@
     ./waybar.nix
     ./notifications.nix
     ./battery.nix
+    ./mcn-usage.nix
     ./calendar.nix
     ./mono-icons.nix
   ];

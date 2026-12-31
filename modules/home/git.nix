@@ -24,15 +24,17 @@ in
     # GitHub, but no GPG keyring to manage, and the one key also serves pushes
     # and (via ssh-to-age) sops-nix.
     #
-    # `key` is the PUBLIC key on purpose: with format=ssh, git hands it to
-    # `ssh-keygen -Y sign`, which asks the agent to do the signing. That keeps
-    # the passphrase-protected private key in the agent rather than being read —
-    # and re-prompted for — on every commit. Load it once with
-    # `ssh-add ~/.ssh/id_ed25519`; gpg-agent (services.gpg-agent.enableSshSupport
-    # in security.nix) retains it afterwards.
+    # Each machine signs with its OWN key, ~/.ssh/git_signing: no passphrase,
+    # 0600, used for nothing but signing. Agents and scripts then commit with
+    # no prompt (the passphrase key in gpg-agent stopped every unattended
+    # commit), and one lost machine is revoked alone (drop its key on GitHub
+    # and Forgejo). Create it once per machine:
+    #   ssh-keygen -t ed25519 -N "" -C "git-signing <host>" -f ~/.ssh/git_signing
+    # then add the .pub on GitHub (as a Signing key) and on Forgejo.
+    # `key` is the public half; ssh-keygen -Y sign finds the private key next to it.
     signing = {
       format = "ssh";
-      key = "${config.home.homeDirectory}/.ssh/id_ed25519.pub";
+      key = "${config.home.homeDirectory}/.ssh/git_signing.pub";
       signByDefault = true;
     };
 
@@ -110,14 +112,16 @@ in
   # verification is per-identity: an org email missing here makes git report its
   # own commits as signed by an unknown signer.
   home.activation.gitAllowedSigners = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    key="$HOME/.ssh/id_ed25519.pub"
     dest="${config.xdg.configHome}/git/allowed_signers"
-    if [ -r "$key" ]; then
-      mkdir -p "$(dirname "$dest")"
-      : > "$dest"
+    mkdir -p "$(dirname "$dest")"
+    : > "$dest"
+    # The signing key plus the older id_ed25519, so commits signed before the
+    # switch keep verifying locally.
+    for key in "$HOME/.ssh/git_signing.pub" "$HOME/.ssh/id_ed25519.pub"; do
+      [ -r "$key" ] || continue
       ${lib.concatMapStringsSep "\n" (email: ''
         printf '%s %s\n' ${lib.escapeShellArg email} "$(cat "$key")" >> "$dest"
       '') emails}
-    fi
+    done
   '';
 }

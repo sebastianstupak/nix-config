@@ -147,6 +147,15 @@ in
     # package; installing the package as well would collide on bin/claude and
     # let a bare binary bypass the per-directory account enforcement.
     opentofu # infrastructure-as-code (FOSS Terraform fork; the `tofu` CLI)
+    # OpenTofu only, never Terraform (owner's rule, 2026-12-31). A `terraform`
+    # that only says "use tofu" turns a habit or a stale script into a clear
+    # error instead of a missing command. It owns bin/terraform, so adding a
+    # real terraform package here collides in home.path and fails the build;
+    # the `no-terraform` flake check asserts the shim is what gets installed.
+    (pkgs.writeShellScriptBin "terraform" ''
+      echo "Terraform is not used here: use tofu (OpenTofu)." >&2
+      exit 1
+    '')
 
     # Azure CLI — read-only estate inspection (role assignments, container apps,
     # log-analytics queries) that `tofu` cannot answer because it only ever sees

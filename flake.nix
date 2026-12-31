@@ -286,6 +286,40 @@
             touch $out
           '';
 
+        # OpenTofu only, never Terraform: on both machines `terraform` must be
+        # the shim from modules/home/dev.nix and `tofu` the real tool. Runs the
+        # installed home.path binaries, so a real terraform replacing the shim
+        # (or tofu going missing) fails here instead of on the laptop.
+        no-terraform =
+          let
+            homePath =
+              host: self.nixosConfigurations.${host}.config.home-manager.users.sebastianstupak.home.path;
+          in
+          pkgs.runCommand "no-terraform-check" { } ''
+            want='Terraform is not used here: use tofu (OpenTofu).'
+            for hp in ${homePath "zagreus"} ${homePath "hestia"}; do
+              for args in "" "version" "-help" "init -upgrade"; do
+                # shellcheck disable=SC2086
+                if err=$("$hp/bin/terraform" $args 2>&1 >/dev/null); then
+                  echo "$hp/bin/terraform $args exited 0: not the shim" >&2
+                  exit 1
+                fi
+                if [ "$err" != "$want" ]; then
+                  echo "$hp/bin/terraform $args said: $err" >&2
+                  exit 1
+                fi
+              done
+              export HOME="$TMPDIR"
+              ver=$("$hp/bin/tofu" version)
+              case "$ver" in
+                "OpenTofu v"*) ;;
+                *) echo "$hp/bin/tofu version said: $ver" >&2; exit 1 ;;
+              esac
+              echo "  ok: $hp: terraform is the shim, $(echo "$ver" | head -n1)"
+            done
+            touch $out
+          '';
+
         # The herdr wrapper rewrites ARGUMENTS rather than setting an
         # environment variable, which makes it easy to break: inject --session
         # into a subcommand and a working `herdr session list` becomes a usage

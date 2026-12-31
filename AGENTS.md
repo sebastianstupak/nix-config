@@ -90,6 +90,11 @@ version the *running system* — use both.
    Drop the generator's unused `pkgs` argument, which
    `deadnix --fail` rejects in the pre-commit hook.
 
+8. **OpenTofu only, never Terraform.** Use `tofu` for every
+   infrastructure-as-code command. Never install, call or script `terraform`:
+   on these machines it is a shim that prints "use tofu" and exits 1 (see
+   `modules/home/dev.nix`; the `no-terraform` check enforces it).
+
 ## Project structure
 
 ```

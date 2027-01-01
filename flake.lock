@@ -219,6 +219,22 @@
         "type": "github"
       }
     },
+    "multica-claude-node": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798744344,
+        "narHash": "sha256-K08mxjoNKFf0n4XlDNeBJq+9UQYJ5POsQLYqd+PKHqI=",
+        "ref": "refs/heads/main",
+        "rev": "1b75854578ad2cd8ab6a48cb9afc6d9bf860a04c",
+        "revCount": 14,
+        "type": "git",
+        "url": "https://git.datadir.dev/datadir/multica-claude-node.git"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://git.datadir.dev/datadir/multica-claude-node.git"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1786106723,
@@ -330,6 +346,7 @@
         "firefox-addons": "firefox-addons",
         "herdr": "herdr",
         "home-manager": "home-manager",
+        "multica-claude-node": "multica-claude-node",
         "nixpkgs": "nixpkgs_3",
         "nixpkgs-claude-code": "nixpkgs-claude-code",
         "nixpkgs-netbird": "nixpkgs-netbird",

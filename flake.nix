@@ -116,6 +116,21 @@
     # NOT following our nixpkgs — its patched Wine is built against its own pinned
     # nixos-unstable; forcing follows would break that build. See modules/nixos/audio.nix.
     ableton-linux.url = "github:shibco/ableton-linux";
+
+    # multica-claude-node: the chezmoi source that owns every Multica agent
+    # node's config (mcn-daemon@ units, watchdog, mcn-doctor, mcn-usage, the
+    # Claude settings keys it pins). Not a flake: only its files are read, by
+    # modules/home/multica-claude-node.nix, which runs its nixos/apply.sh from
+    # this store path on activation.
+    #
+    # PRIVATE AND MESH-ONLY. git.datadir.dev answers only over the NetBird mesh
+    # and needs a forge login (netrc / credential helper), so evaluating this
+    # flake — any build, any `nix flake update` — needs both. The lock pins it,
+    # so an already-fetched revision builds from the store without the mesh.
+    multica-claude-node = {
+      url = "git+https://git.datadir.dev/datadir/multica-claude-node.git";
+      flake = false;
+    };
   };
 
   outputs =

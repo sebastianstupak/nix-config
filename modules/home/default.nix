@@ -30,7 +30,7 @@
     ./waybar.nix
     ./notifications.nix
     ./battery.nix
-    ./mcn-usage.nix
+    ./multica-claude-node.nix
     ./calendar.nix
     ./mono-icons.nix
   ];

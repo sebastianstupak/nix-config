@@ -161,8 +161,10 @@ Without them the unit stays stopped, and a switch never restarts it
    git -C ~/dev/nettify bundle create - --all \
      | sudo -iu agent-nettify sh -c 'cat > ~/.cache/tmp/rules.bundle \
          && git clone ~/.cache/tmp/rules.bundle ~/dev/nettify \
-         && rm ~/.cache/tmp/rules.bundle \
-         && git -C ~/dev/nettify remote set-url origin https://github.com/sebastianstupak/nettify-rules.git'
+         && rm ~/.cache/tmp/rules.bundle'
+   # Same remote as the person's checkout (read there, so no URL lives in this file).
+   sudo -iu agent-nettify git -C /home/agent-nettify/dev/nettify remote set-url origin \
+     "$(git -C ~/dev/nettify remote get-url origin)"
    sudo -iu agent-nettify bash -c 'cd ~/dev/nettify && CLAUDE_CONFIG_DIR=~/.config/claude-code/nettify ./bootstrap.sh'
    ```
 
@@ -172,11 +174,11 @@ Without them the unit stays stopped, and a switch never restarts it
    sudo -iu agent-nettify
    cd ~/dev/nettify && CLAUDE_CONFIG_DIR=~/.config/claude-code/nettify claude
    #   /login as the Nettify agent account, then /mcp -> linear -> authorise, /exit
-   claude setup-token                            # then:
+   CLAUDE_CONFIG_DIR=~/.config/claude-code/nettify claude setup-token   # then:
    nettify-store-credential nettify-claude-oauth # paste the setup-token
    nettify-store-credential nettify-github-token # paste the Nettify-only GitHub token
    multica --profile nettify --server-url https://multica.datadir.dev login --remote
-   #   sign in as the Nettify-only Multica user (nettify-runner), not ops@
+   #   sign in as the Nettify-only Multica user, not ops@
    exit
    ```
 
@@ -185,10 +187,15 @@ Without them the unit stays stopped, and a switch never restarts it
    ```bash
    sudo -iu agent-nettify nettify-cutover-check     # must end "all checks passed"
    sudo -iu agent-nettify agent-isolation-check     # no FAIL
-   multica --profile nettify daemon status --output json   # active_task_count must be 0
-   systemctl --user disable --now multica-daemon-nettify.service
-   sudo systemctl --user -M agent-nettify@ enable --now multica-daemon-nettify.service
-   sudo -u agent cat /home/agent-nettify/.multica/profiles/nettify/config.json   # must be denied
+   # One guarded command: the old daemon is stopped only if it is idle at that
+   # moment. Busy or unreadable status = nothing is stopped; run it again later.
+   if [ "$(multica --profile nettify daemon status --output json | jq -r .active_task_count)" = 0 ]; then
+     systemctl --user disable --now multica-daemon-nettify.service \
+       && sudo systemctl --user -M agent-nettify@ enable --now multica-daemon-nettify.service
+   else
+     echo "old daemon busy or status unknown: nothing stopped, retry later"
+   fi
+   sudo -iu agent cat /home/agent-nettify/.multica/profiles/nettify/config.json   # must be denied
    ```
 
    The runtime comes back with the same daemon id (`63ae1e5b-…`); check it is

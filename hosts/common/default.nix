@@ -301,6 +301,21 @@
     linger = true;
   };
 
+  # Multica agent runs get their own OS user, with no way into this user's
+  # ssh keys, tokens, secrets or desktop. One entry per sandbox, from the
+  # template in modules/nixos/sandbox-users.nix; which daemons each runs is
+  # per host (hosts/<host>/default.nix). What a sandbox can and cannot do:
+  # docs/AGENT-USER.md.
+  #
+  # `agent` runs datadir's agents. Its home is 750 with this user as its one
+  # reader, so agent work can be reviewed and fetched without sudo (decided
+  # by the person 2027-01-01). The build refuses any other member.
+  my.sandboxes.users.agent = {
+    description = "Multica agent runs";
+    homeMode = "750";
+    readers = [ "sebastianstupak" ];
+  };
+
   # Calendar feed URLs, decrypted at activation for the user's vdirsyncer timer.
   # Replace the placeholders with the real links via:
   # sops secrets/common/calendars.yaml
@@ -373,6 +388,7 @@
     useUserPackages = true;
     extraSpecialArgs = { inherit inputs; };
     users.sebastianstupak = import ../../home/sebastianstupak;
+    # Sandbox users get theirs from modules/nixos/sandbox-users.nix.
 
     # Rename, don't abort. When home-manager starts managing a path that already
     # holds a real file — because an app wrote it imperatively before the config

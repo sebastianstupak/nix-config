@@ -116,6 +116,34 @@
     # NOT following our nixpkgs — its patched Wine is built against its own pinned
     # nixos-unstable; forcing follows would break that build. See modules/nixos/audio.nix.
     ableton-linux.url = "github:shibco/ableton-linux";
+
+    # multica-claude-node: the chezmoi source that owns every Multica agent
+    # node's config (mcn-daemon@ units, watchdog, mcn-doctor, mcn-usage, the
+    # Claude settings keys it pins). Not a flake: only its files are read, by
+    # modules/home/multica-claude-node.nix, which runs its nixos/apply.sh from
+    # this store path on activation.
+    #
+    # PRIVATE AND MESH-ONLY. git.datadir.dev answers only over the NetBird mesh
+    # and needs a forge login (netrc / credential helper), so evaluating this
+    # flake — any build, any `nix flake update` — needs both. The lock pins it,
+    # so an already-fetched revision builds from the store without the mesh.
+    multica-claude-node = {
+      url = "git+https://git.datadir.dev/datadir/multica-claude-node.git";
+      flake = false;
+    };
+
+    # datadir/infrastructure, for keeper-local's NixOS module only
+    # (agents/keeper/nixos/module.nix): agents use an OpenBao secret without
+    # seeing it. Not a flake: hosts/zagreus imports the module file from this
+    # store path. Same access rules as multica-claude-node (mesh + forge login).
+    #
+    # Tracks `main`; bump with `nix flake update datadir-infra` in its own
+    # commit. The module, its allowlist (policy.yml) and package are reviewed
+    # there under CODEOWNERS, never copied here.
+    datadir-infra = {
+      url = "git+https://git.datadir.dev/datadir/infrastructure.git?ref=main";
+      flake = false;
+    };
   };
 
   outputs =
@@ -166,6 +194,32 @@
       checks.${system} = {
         # verifies everything is formatted
         formatting = treefmtEval.config.build.check self;
+
+        # No sandbox user reaches the person's ssh keys, ssh agent, secrets or
+        # sudo, or another sandbox, and its user units run with nobody logged
+        # in (modules/nixos/sandbox-users.nix). Boots a small VM; needs KVM.
+        agent-isolation = pkgs.testers.runNixOSTest ./tests/agent-isolation.nix;
+
+        # Dry run of the zagreus switch without desktop or secrets: the sandbox
+        # and home-manager templates, multica-claude-node activation and the
+        # real keeper-local module, with two sandboxes. Needs KVM.
+        sandbox-switch = pkgs.testers.runNixOSTest (import ./tests/sandbox-switch.nix { inherit inputs; });
+
+        # pkgs/multica-cli.nix pins the same Multica CLI release and sha256 as
+        # multica-claude-node's node.yaml, so agent nodes on NixOS and elsewhere
+        # run one version. Bump both together.
+        multica-cli-pin =
+          let
+            cli = pkgs.callPackage ./pkgs/multica-cli.nix { };
+          in
+          pkgs.runCommand "multica-cli-pin" { } ''
+            yaml=${inputs.multica-claude-node}/home/.chezmoidata/node.yaml
+            grep -Eq '^    version: ${cli.version}$' "$yaml" \
+              || { echo "multica-cli ${cli.version} differs from node.yaml multica.cli.version" >&2; exit 1; }
+            grep -Eq '^      linux-amd64: ${cli.src.outputHash}$' "$yaml" \
+              || { echo "multica-cli sha256 differs from node.yaml multica.cli.sha256.linux-amd64" >&2; exit 1; }
+            touch $out
+          '';
 
         # Validate the generated Hyprland config with Hyprland's own offline
         # checker — `--verify-config` parses and reports errors (unknown

@@ -4,5 +4,6 @@
 {
   imports = [
     ./core.nix
+    ./sandbox-users.nix # one OS user per agent sandbox (inert until my.sandboxes.users is set)
   ];
 }

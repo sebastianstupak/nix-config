@@ -100,13 +100,19 @@ let
   # personal repo on the work subscription — the mistake this module exists to
   # prevent, in the other direction.
   profileConfigDirs = map ({ profile, ... }: profile.configDir) named;
-  dropInheritedConfigDir = lib.optionalString (profileConfigDirs != [ ]) ''
-    case "''${CLAUDE_CONFIG_DIR:-}" in
-      ${lib.concatMapStringsSep " | " lib.escapeShellArg profileConfigDirs})
-        unset CLAUDE_CONFIG_DIR
-        ;;
-    esac
-  '';
+  # With no profiles at all (a sandbox user, home/sandbox) there is nothing to
+  # drop, and `:` keeps the wrapper's `else` branch valid shell.
+  dropInheritedConfigDir =
+    if profileConfigDirs == [ ] then
+      ":"
+    else
+      ''
+        case "''${CLAUDE_CONFIG_DIR:-}" in
+          ${lib.concatMapStringsSep " | " lib.escapeShellArg profileConfigDirs})
+            unset CLAUDE_CONFIG_DIR
+            ;;
+        esac
+      '';
 
   claudeWrapper = pkgs.writeShellApplication {
     name = "claude";

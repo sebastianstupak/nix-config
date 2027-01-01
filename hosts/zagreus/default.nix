@@ -5,7 +5,13 @@
 # it is the machine that prunes the backup repository.
 { ... }:
 {
-  imports = [ ../common ];
+  imports = [
+    ../common
+    # keeper-local (datadir/infrastructure): the module is reviewed in
+    # that repo; this host only switches it on. docs/keeper.md there. The
+    # wrapper carries one fix upstream still lacks.
+    ../../modules/nixos/keeper-local.nix
+  ];
 
   # Bringing this machine online end to end — the parts that are NOT
   # declarative (its two SSH keys, the gateway NAT rule, Sunshine pairing) plus
@@ -62,4 +68,22 @@
     key = "sebastianstupak-hash";
     neededForUsers = true;
   };
+
+  # Multica daemons of the `agent` sandbox on this machine, as mcn-daemon@<name>
+  # user units (../../modules/nixos/sandbox-users.nix). Names are
+  # multica-claude-node's node.yaml `daemonDefs`. Each needs a one-time
+  # `sudo -iu agent mcn-daemon login <name> < token` before it starts.
+  my.sandboxes.users.agent.multicaDaemons = [ "main-datadir" ];
+
+  # keeper-local: `agent` may call `keeper exec` through
+  # /run/keeper/agent.sock. `keeper = true` lists it in services.keeper.agentUsers
+  # and puts it into group keeper-clients, the one extra group
+  # ../../modules/nixos/sandbox-users.nix allows, and only while keeper is on.
+  # The AppRole secret_id is placed afterwards by the person:
+  # `task bao:keeper-secret-id MACHINE=zagreus` in datadir/infrastructure.
+  services.keeper = {
+    enable = true;
+    machine = "zagreus";
+  };
+  my.sandboxes.users.agent.keeper = true;
 }

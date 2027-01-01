@@ -85,4 +85,13 @@
     key = "sebastianstupak-hash";
     neededForUsers = true;
   };
+
+  # Multica daemons of the `agent` sandbox on this machine, as mcn-daemon@<name>
+  # user units (../../modules/nixos/sandbox-users.nix). Names are
+  # multica-claude-node's node.yaml `daemonDefs`. Each needs a one-time
+  # `sudo -iu agent mcn-daemon login <name> < token` before it starts.
+  my.sandboxes.users.agent.multicaDaemons = [
+    "main-personal"
+    "chat-personal"
+  ];
 }

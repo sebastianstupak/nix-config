@@ -3,13 +3,14 @@
 # Everything shared with the other machine is in ../common. What is here is
 # only what distinguishes this one: its name, its password, and the fact that
 # it is the machine that prunes the backup repository.
-{ inputs, ... }:
+{ ... }:
 {
   imports = [
     ../common
     # keeper-local (datadir/infrastructure): the module is reviewed in
-    # that repo; this host only switches it on. docs/keeper.md there.
-    "${inputs.datadir-infra}/agents/keeper/nixos/module.nix"
+    # that repo; this host only switches it on. docs/keeper.md there. The
+    # wrapper carries one fix upstream still lacks.
+    ../../modules/nixos/keeper-local.nix
   ];
 
   # Bringing this machine online end to end — the parts that are NOT

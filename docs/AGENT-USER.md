@@ -1,47 +1,85 @@
-# Agent user
+# Agent sandboxes
 
-Multica agent runs on zagreus and hestia run as their own OS user, `agent`,
-not as `sebastianstupak`. The module is
-[`modules/nixos/agent-user.nix`](../modules/nixos/agent-user.nix), its home is
-[`home/agent/default.nix`](../home/agent/default.nix).
+Multica agent runs on zagreus and hestia run as their own OS user, not as
+`sebastianstupak`. Every such user is a **sandbox** declared from one template:
+[`modules/nixos/sandbox-users.nix`](../modules/nixos/sandbox-users.nix)
+(the user, its group, the assertions, `agent-isolation-check`) and
+[`home/sandbox/default.nix`](../home/sandbox/default.nix) (its home-manager
+profile). Today there is one sandbox, `agent`, for datadir's agents.
 
-## What `agent` can do
+## Adding a sandbox
 
-1. Run the `mcn-daemon@<name>` user units from multica-claude-node. It lingers,
-   so they run with nobody logged in. Which daemons: `hosts/<host>/default.nix`.
+One attribute, in `hosts/common/default.nix` (both machines) or a host file:
+
+```nix
+my.sandboxes.users.agent-nettify = {
+  description = "Nettify agent runs";
+  multicaDaemons = [ "nettify" ];   # multica-claude-node daemonDefs
+  # homeMode = "700";               # default; "750" + readers to let someone read it
+  # readers = [ ];                  # never another sandbox (refused)
+  # keeper = false;                 # true: may call `keeper exec` (keeper-local on)
+  # git.email = "...";              # default <name>-<host>@noreply.datadir.dev
+};
+```
+
+The build refuses a sandbox that gets any extra group, a sudo rule, an ssh key,
+a place in sshd `AllowUsers` or Nix `trusted-users` (by name, `@group` or `*`),
+a reader that is another sandbox, or `keeper = true` without keeper running.
+
+## What a sandbox can do
+
+1. Run its `mcn-daemon@<name>` user units from multica-claude-node
+   (`multicaDaemons`). It lingers, so they run with nobody logged in.
 2. Use `claude` (the same nix package as the person), the pinned `multica` CLI
    (`pkgs/multica-cli.nix`, same release as multica-claude-node's node.yaml),
    `git`, and the Nix daemon as an ordinary (not trusted) user.
-3. Commit as `my.agentUser.git.{name,email}`: `agent-<host>` /
-   `agent-<host>@noreply.datadir.dev` until the per-machine bot account exists. No signing key.
-4. Keep its work in `/home/agent` (mode 750). The workspaces are
-   `/home/agent/multica_workspaces_<daemon>`. The person is in group `agent` and
-   can read and `git fetch` from there; nobody else can.
+3. Commit as `git.{name,email}`: `<name>-<host>` /
+   `<name>-<host>@noreply.datadir.dev` until it has a bot account. No signing key.
+4. Keep its work in `/home/<name>`. The workspaces are
+   `/home/<name>/multica_workspaces_<daemon>`. Scratch files go to its own
+   `TMPDIR`, `~/.cache/tmp` (700, aged after 10 days), not the shared `/tmp`.
+5. `agent` only: its home is 750 and the person is its one reader, so agent work
+   can be read and `git fetch`ed without sudo. It may call `keeper exec` on
+   zagreus (`keeper = true`).
 
-## What `agent` cannot do
+## What a sandbox cannot do
 
 1. Read the person's home (`~/.ssh`, `~/.config/tea`, browser profiles): it is 700.
 2. Reach the person's gpg/ssh agent, D-Bus, Wayland or X sockets:
    `/run/user/<person uid>` is 700.
 3. Read sops secrets or rendered templates: each is 0400 to its owner.
-4. sudo, log in over ssh (not in `AllowUsers`, no key), log in with a password
+4. Read another sandbox's home or `/run/user/<uid>`.
+5. sudo, log in over ssh (not in `AllowUsers`, no key), log in with a password
    (`!`), or add Nix substituters (not in `trusted-users`).
-5. Join any group. Eval assertions fail the build if `agent` gets a group, a
-   sudo rule, an ssh key, `trusted-users`, or a place in `AllowUsers`. The one
-   exception is `keeper-clients`, and only while `services.keeper` is on
-   (zagreus): it opens keeper-local's socket and nothing else
-   (datadir/infrastructure, docs/keeper.md there).
+6. Join any group but its own. The one exception is `keeper-clients`, only with
+   `keeper = true` and only while `services.keeper` is on: it opens keeper-local's
+   socket and nothing else (datadir/infrastructure, docs/keeper.md there).
 
-Proof: the `agent-isolation` VM test in `nix flake check`, and
-`agent-isolation-check` on the real host (below).
+Proof, in `nix flake check`:
+- `agent-isolation`: two sandboxes and a stand-in person; every denial above,
+  each with a control that the target exists.
+- `sandbox-switch`: the zagreus stack without desktop or secrets (the sandbox
+  and home templates, multica-claude-node activation, keeper-local): users
+  `keeper`/`keeper-run`, `/var/lib/keeper` 0700, keeper up and refusing until its
+  AppRole exists, only `agent` reaches its socket, daemon units written but not
+  started, `TMPDIR` private in shells and user units.
+
+On a real host: `sudo -iu <name> agent-isolation-check` (PASS/FAIL per line,
+WARN for the known gaps below).
 
 ## Known gaps
 
-1. Other users can read `/proc/<pid>/cmdline` of the person's processes. A
-   secret on a command line is visible to `agent`. Follow-up: `hidepid`.
-2. Xwayland's abstract X11 socket is reachable from any uid in the same network
-   namespace. `agent-isolation-check` tests that the X server refuses `agent`;
-   a FAIL there blocks the cutover.
+1. Loopback TCP is shared by every uid. Local services of the person (adb on
+   5037, radicale, dev servers, local MCP bridges) answer a sandbox too.
+   `agent-isolation-check` lists them as WARN. Closing it needs a per-uid
+   firewall or a network namespace per sandbox (own follow-up).
+2. Other users can read `/proc/<pid>/cmdline` of the person's processes. A
+   secret on a command line is visible to a sandbox. Follow-up: `hidepid`.
+3. Xwayland's abstract X11 socket is reachable from any uid in the same network
+   namespace. `agent-isolation-check` tests that the X server refuses the
+   sandbox; a FAIL there blocks the cutover.
+4. The person's own files in `/tmp` stay world-readable (umask 022): sandboxes
+   no longer write there, but can still read what the person leaves there.
 
 ## Cutover (per host, done by the person)
 
@@ -77,7 +115,7 @@ the per-machine bot login exists, so do it after that.
 4. Check:
 
    ```bash
-   sudo -iu agent agent-isolation-check   # every line PASS, exit 0
+   sudo -iu agent agent-isolation-check   # no FAIL, exit 0 (WARN = known gaps)
    ```
 
 ## Rollback

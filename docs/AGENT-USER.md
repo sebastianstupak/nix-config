@@ -5,16 +5,18 @@ Multica agent runs on zagreus and hestia run as their own OS user, not as
 [`modules/nixos/sandbox-users.nix`](../modules/nixos/sandbox-users.nix)
 (the user, its group, the assertions, `agent-isolation-check`) and
 [`home/sandbox/default.nix`](../home/sandbox/default.nix) (its home-manager
-profile). Today there is one sandbox, `agent`, for datadir's agents.
+profile). Two sandboxes on zagreus: `agent` for datadir's agents and
+`agent-nettify` for Nettify's (see "Nettify" below); hestia has only `agent`.
 
 ## Adding a sandbox
 
 One attribute, in `hosts/common/default.nix` (both machines) or a host file:
 
 ```nix
-my.sandboxes.users.agent-nettify = {
-  description = "Nettify agent runs";
-  multicaDaemons = [ "nettify" ];   # multica-claude-node daemonDefs
+my.sandboxes.users.<name> = {
+  description = "... agent runs";
+  multicaDaemons = [ "main-datadir" ];  # multica-claude-node daemonDefs only
+  # homeModules = [ ../home/sandbox/<x>.nix ];  # a daemon multica-claude-node does not run
   # homeMode = "700";               # default; "750" + readers to let someone read it
   # readers = [ ];                  # never another sandbox (refused)
   # keeper = false;                 # true: may call `keeper exec` (keeper-local on)
@@ -111,7 +113,7 @@ the per-machine bot login exists, so do it after that.
    sudo systemctl --user -M agent@ start mcn-daemon@main-datadir
    ```
 
-   Leave `multica-daemon-nettify.service` alone: it moves to a user of its own later.
+   Leave `multica-daemon-nettify.service` alone here: it moves with "Nettify" below.
 4. Check:
 
    ```bash
@@ -123,3 +125,82 @@ the per-machine bot login exists, so do it after that.
 `sudo nixos-rebuild switch --rollback`, then
 `systemctl --user enable --now multica-daemon.service` as the person.
 `agent`'s home stays on disk; delete it by hand if wanted.
+
+## Nettify (`agent-nettify`, zagreus only)
+
+Not a multica-claude-node daemon (that repo never runs Nettify), so
+`multicaDaemons = [ "nettify" ]` does not work. The unit
+`multica-daemon-nettify.service` comes from
+[`home/sandbox/nettify-daemon.nix`](../home/sandbox/nettify-daemon.nix), through
+`homeModules` in `hosts/zagreus/default.nix`: profile `nettify`, the old daemon
+id, one task, `MemoryHigh=4G`, workspaces
+`/home/agent-nettify/dev/nettify/.multica-runs`, the nix `multica` and `claude`.
+Home 700, no readers, no keeper.
+
+Logins (decision 2027-01-01): its own Claude login and setup-token, the Multica
+profile `nettify`, Linear, and a GitHub fine-grained token for the Nettify
+organisation only (code, pull requests, issues). No Teleport, no Azure, no copy
+of `~/.config/gh`, `~/.tsh` or `~/.azure`. Tokens are stored with
+`nettify-store-credential`, encrypted with `systemd-creds --user` under
+`agent-nettify` (a copy from the person's user cannot be decrypted there).
+Without them the unit stays stopped, and a switch never restarts it
+(`X-SwitchMethod=keep-old`).
+
+### Cutover (the person, on zagreus)
+
+1. Apply (creates `agent-nettify` and writes its unit, stopped):
+
+   ```bash
+   sudo nixos-rebuild switch --flake .#zagreus
+   ```
+
+2. The nettify-rules checkout, from the person's copy (the repo is private and
+   the Nettify token cannot read it). Only committed work comes across:
+
+   ```bash
+   git -C ~/dev/nettify bundle create - --all \
+     | sudo -iu agent-nettify sh -c 'cat > ~/.cache/tmp/rules.bundle \
+         && git clone ~/.cache/tmp/rules.bundle ~/dev/nettify \
+         && rm ~/.cache/tmp/rules.bundle \
+         && git -C ~/dev/nettify remote set-url origin https://github.com/sebastianstupak/nettify-rules.git'
+   sudo -iu agent-nettify bash -c 'cd ~/dev/nettify && CLAUDE_CONFIG_DIR=~/.config/claude-code/nettify ./bootstrap.sh'
+   ```
+
+3. Logins, each typed in by the person (input hidden, nothing in plain text):
+
+   ```bash
+   sudo -iu agent-nettify
+   cd ~/dev/nettify && CLAUDE_CONFIG_DIR=~/.config/claude-code/nettify claude
+   #   /login as the Nettify agent account, then /mcp -> linear -> authorise, /exit
+   claude setup-token                            # then:
+   nettify-store-credential nettify-claude-oauth # paste the setup-token
+   nettify-store-credential nettify-github-token # paste the Nettify-only GitHub token
+   multica --profile nettify --server-url https://multica.datadir.dev login --remote
+   #   sign in as the Nettify-only Multica user (nettify-runner), not ops@
+   exit
+   ```
+
+4. Check, then swap only while the old daemon is idle:
+
+   ```bash
+   sudo -iu agent-nettify nettify-cutover-check     # must end "all checks passed"
+   sudo -iu agent-nettify agent-isolation-check     # no FAIL
+   multica --profile nettify daemon status --output json   # active_task_count must be 0
+   systemctl --user disable --now multica-daemon-nettify.service
+   sudo systemctl --user -M agent-nettify@ enable --now multica-daemon-nettify.service
+   sudo -u agent cat /home/agent-nettify/.multica/profiles/nettify/config.json   # must be denied
+   ```
+
+   The runtime comes back with the same daemon id (`63ae1e5b-…`); check it is
+   online in Multica and let one Nettify test run finish.
+
+### Rollback
+
+```bash
+sudo systemctl --user -M agent-nettify@ disable --now multica-daemon-nettify.service
+systemctl --user enable --now multica-daemon-nettify.service   # the person's old unit
+```
+
+The old unit and its files stay in the person's home until the person deletes
+them. To drop the user too: `sudo nixos-rebuild switch --rollback`
+(`/home/agent-nettify` stays on disk; delete it by hand if wanted).

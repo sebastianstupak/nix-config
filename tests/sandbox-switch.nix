@@ -7,7 +7,10 @@
 #   keeper runs and refuses politely without its AppRole;
 # - only the sandbox with `keeper = true` can reach keeper's socket;
 # - home-manager activates each sandbox: mcn-daemon@ units written, the
-#   daemon not started (not logged in), TMPDIR private in shells and units.
+#   daemon not started (not logged in), TMPDIR private in shells and units;
+# - agent-nettify's multica-daemon-nettify unit (home/sandbox/nettify-daemon.nix)
+#   is written, and without its logins stays stopped with no restart loop;
+#   its nettify-cutover-check fails while the nettify-rules guards are missing.
 { inputs }:
 { ... }:
 let
@@ -58,7 +61,7 @@ in
           multicaDaemons = [ "main-datadir" ];
           keeper = true;
         };
-        users.agent-nettify = { };
+        users.agent-nettify.homeModules = [ ../home/sandbox/nettify-daemon.nix ];
       };
 
       virtualisation.memorySize = lib.mkDefault 2048;
@@ -106,6 +109,34 @@ in
         machine.fail("systemctl --user -M agent@ is-active mcn-daemon@main-datadir.service")
         # agent-nettify runs no daemon: nothing from multica-claude-node.
         machine.fail("test -e /home/agent-nettify/.local/bin/mcn-daemon")
+
+    with subtest("nettify daemon: unit written, stopped without its logins"):
+        unit = "/home/agent-nettify/.config/systemd/user/multica-daemon-nettify.service"
+        machine.succeed(f"test -f {unit}")
+        text = machine.succeed(f"cat {unit}")
+        assert "X-SwitchMethod=keep-old" in text, text
+        assert "--workspaces-root /home/agent-nettify/dev/nettify/.multica-runs" in machine.succeed(
+            "cat $(grep -o '/nix/store/[^ ]*-multica-daemon-nettify$' " + unit + ")"
+        )
+        # No unit of it under any other user.
+        machine.fail("test -e /home/agent/.config/systemd/user/multica-daemon-nettify.service")
+        # Started by hand, the conditions stop it: not active, not failed, no restarts.
+        sysu = "systemctl --user -M agent-nettify@"
+        machine.succeed(f"{sysu} start multica-daemon-nettify.service")
+        machine.sleep(12)
+        show = machine.succeed(f"{sysu} show multica-daemon-nettify.service -p ActiveState -p ConditionResult -p NRestarts")
+        print(show)
+        assert "ActiveState=inactive" in show and "ConditionResult=no" in show and "NRestarts=0" in show, show
+
+    with subtest("nettify-cutover-check fails closed without the nettify-rules guards"):
+        code, out = machine.execute(login("agent-nettify", "nettify-cutover-check"))
+        print(out)
+        assert code == 1, (code, out)
+        assert "FAIL  SessionStart account lock missing" in out, out
+        assert "FAIL  credential nettify-claude-oauth missing" in out, out
+        # Only agent-nettify may run it.
+        code, out = machine.execute(login("agent", "nettify-cutover-check"))
+        assert code != 0, (code, out)
 
     with subtest("tools on the sandbox PATH come from the store"):
         out = machine.succeed(login("agent", "bash -lc 'readlink -f $(command -v multica); multica version'"))

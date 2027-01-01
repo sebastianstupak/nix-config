@@ -86,4 +86,20 @@
     machine = "zagreus";
   };
   my.sandboxes.users.agent.keeper = true;
+
+  # Nettify's agents, as their own sandbox (DATA-900). Not via multicaDaemons:
+  # multica-claude-node has no Nettify daemon and never will, so the unit
+  # comes from ../../home/sandbox/nettify-daemon.nix. Home 700, no readers,
+  # no keeper: nobody but root and agent-nettify reads its logins. Commits
+  # keep the author the person uses under ~/dev/nettify today (decision
+  # 2027-01-01); they are unsigned, the sandbox has no signing key.
+  # Cutover and rollback: ../../docs/AGENT-USER.md "Nettify".
+  my.sandboxes.users.agent-nettify = {
+    description = "Nettify agent runs";
+    homeModules = [ ../../home/sandbox/nettify-daemon.nix ];
+    git = {
+      name = "sebastianstupak";
+      email = "sebastian.stupak@pm.me";
+    };
+  };
 }

@@ -10,10 +10,13 @@
 #
 # ADDING A SANDBOX is one attribute, nothing copied:
 #
-#   my.sandboxes.users.agent-nettify = {
-#     description = "Nettify agent runs";
-#     multicaDaemons = [ "nettify" ];   # multica-claude-node daemonDefs
+#   my.sandboxes.users.agent = {
+#     multicaDaemons = [ "main-datadir" ];   # multica-claude-node daemonDefs
 #   };
+#
+# A daemon multica-claude-node does not know (Nettify's: that repo's rule is
+# "never Nettify") comes as a home module instead, in `homeModules`; see
+# home/sandbox/nettify-daemon.nix and hosts/zagreus/default.nix.
 #
 # EVERY SANDBOX IS, whatever its options:
 # - a normal user with its OWN group and no other group (no wheel, podman,
@@ -300,6 +303,16 @@ let
             `sudo -iu <sandbox> mcn-daemon login <daemon> < token`.
           '';
         };
+        homeModules = lib.mkOption {
+          type = lib.types.listOf lib.types.deferredModule;
+          default = [ ];
+          example = lib.literalExpression "[ ../../home/sandbox/nettify-daemon.nix ]";
+          description = ''
+            Extra home-manager modules for this sandbox only, imported after
+            the template (home/sandbox/default.nix). For a daemon that is not a
+            multica-claude-node `daemonDefs` entry.
+          '';
+        };
         keeper = lib.mkOption {
           type = lib.types.bool;
           default = false;
@@ -432,7 +445,9 @@ in
       # home-manager for each sandbox from the one template, when the host has
       # home-manager (the minimal VM test does not).
       (lib.optionalAttrs (options ? home-manager) {
-        home-manager.users = lib.mapAttrs (name: _: import ../../home/sandbox name) sandboxes;
+        home-manager.users = lib.mapAttrs (name: s: {
+          imports = [ (import ../../home/sandbox name) ] ++ s.homeModules;
+        }) sandboxes;
       })
     ]
   );

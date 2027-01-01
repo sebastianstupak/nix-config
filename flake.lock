@@ -86,6 +86,23 @@
         "type": "github"
       }
     },
+    "datadir-infra": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798803900,
+        "narHash": "sha256-sm8ZNzYdqv7nQLLN515THcYk8sFxndF97EUsBTbV7qw=",
+        "ref": "data-838-keeper-local-s1",
+        "rev": "a00479d868751734293b37338de8265b5f1ad2df",
+        "revCount": 380,
+        "type": "git",
+        "url": "https://git.datadir.dev/datadir/infrastructure.git"
+      },
+      "original": {
+        "ref": "data-838-keeper-local-s1",
+        "type": "git",
+        "url": "https://git.datadir.dev/datadir/infrastructure.git"
+      }
+    },
     "firefox-addons": {
       "inputs": {
         "nixpkgs": [
@@ -343,6 +360,7 @@
     "root": {
       "inputs": {
         "ableton-linux": "ableton-linux",
+        "datadir-infra": "datadir-infra",
         "firefox-addons": "firefox-addons",
         "herdr": "herdr",
         "home-manager": "home-manager",

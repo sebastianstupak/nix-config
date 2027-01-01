@@ -27,7 +27,10 @@ not as `sebastianstupak`. The module is
 4. sudo, log in over ssh (not in `AllowUsers`, no key), log in with a password
    (`!`), or add Nix substituters (not in `trusted-users`).
 5. Join any group. Eval assertions fail the build if `agent` gets a group, a
-   sudo rule, an ssh key, `trusted-users`, or a place in `AllowUsers`.
+   sudo rule, an ssh key, `trusted-users`, or a place in `AllowUsers`. The one
+   exception is `keeper-clients`, and only while `services.keeper` is on
+   (zagreus): it opens keeper-local's socket and nothing else
+   (datadir/infrastructure, docs/keeper.md there).
 
 Proof: the `agent-isolation` VM test in `nix flake check`, and
 `agent-isolation-check` on the real host (below).

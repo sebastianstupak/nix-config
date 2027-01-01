@@ -131,6 +131,20 @@
       url = "git+https://git.datadir.dev/datadir/multica-claude-node.git";
       flake = false;
     };
+
+    # datadir/infrastructure, for keeper-local's NixOS module only
+    # (agents/keeper/nixos/module.nix): agents use an OpenBao secret without
+    # seeing it. Not a flake: hosts/zagreus imports the module file from this
+    # store path. Same access rules as multica-claude-node (mesh + forge login).
+    #
+    # TEMP(keeper-pr-221): the ref is the PR branch until it merges. After the
+    # merge set `?ref=main` and run `nix flake update datadir-infra` in its own
+    # commit. The module, its allowlist (policy.yml) and package are reviewed
+    # there under CODEOWNERS, never copied here.
+    datadir-infra = {
+      url = "git+https://git.datadir.dev/datadir/infrastructure.git?ref=data-838-keeper-local-s1";
+      flake = false;
+    };
   };
 
   outputs =

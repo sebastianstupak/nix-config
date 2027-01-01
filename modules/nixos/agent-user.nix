@@ -39,8 +39,14 @@ let
   # refused, not only the dangerous ones (wheel = sudo, podman = the rootful
   # socket = root, uinput = keystroke injection, networkmanager, video, audio,
   # keys = sops): a new group is a new capability and needs its own decision.
+  # keeper-clients is the one exception, and only while keeper-local is on:
+  # membership opens /run/keeper/agent.sock, nothing else (the group owns no
+  # files; keeper checks the caller's UID again). See datadir/infrastructure docs/keeper.md.
+  keeperOn = lib.attrByPath [ "services" "keeper" "enable" ] false config;
   groupsWithAgent = lib.attrNames (
-    lib.filterAttrs (g: grp: g != name && lib.elem name grp.members) config.users.groups
+    lib.filterAttrs (
+      g: grp: g != name && !(keeperOn && g == "keeper-clients") && lib.elem name grp.members
+    ) config.users.groups
   );
 
   # Who is in group `agent` besides the person. /home/agent is 750 on the

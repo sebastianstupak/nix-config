@@ -3,9 +3,14 @@
 # Everything shared with the other machine is in ../common. What is here is
 # only what distinguishes this one: its name, its password, and the fact that
 # it is the machine that prunes the backup repository.
-{ ... }:
+{ inputs, ... }:
 {
-  imports = [ ../common ];
+  imports = [
+    ../common
+    # keeper-local (datadir/infrastructure): the module is reviewed in
+    # that repo; this host only switches it on. docs/keeper.md there.
+    "${inputs.datadir-infra}/agents/keeper/nixos/module.nix"
+  ];
 
   # Bringing this machine online end to end — the parts that are NOT
   # declarative (its two SSH keys, the gateway NAT rule, Sunshine pairing) plus
@@ -69,4 +74,15 @@
   # node.yaml `daemonDefs`. Each needs a one-time
   # `sudo -iu agent mcn-daemon login <name> < token` before it starts.
   home-manager.users.agent.my.multicaClaudeNode.daemons = [ "main-datadir" ];
+
+  # keeper-local: `agent` may call `keeper exec` through
+  # /run/keeper/agent.sock. This puts `agent` into group keeper-clients, the one
+  # group ../../modules/nixos/agent-user.nix allows for it while keeper is on.
+  # The AppRole secret_id is placed afterwards by the person:
+  # `task bao:keeper-secret-id MACHINE=zagreus` in datadir/infrastructure.
+  services.keeper = {
+    enable = true;
+    machine = "zagreus";
+    agentUsers = [ "agent" ];
+  };
 }

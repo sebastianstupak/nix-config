@@ -89,16 +89,16 @@
     "datadir-infra": {
       "flake": false,
       "locked": {
-        "lastModified": 1798803900,
-        "narHash": "sha256-sm8ZNzYdqv7nQLLN515THcYk8sFxndF97EUsBTbV7qw=",
-        "ref": "data-838-keeper-local-s1",
-        "rev": "a00479d868751734293b37338de8265b5f1ad2df",
-        "revCount": 380,
+        "lastModified": 1798819226,
+        "narHash": "sha256-O4dB/KH6EokyB8mh65MNtuIzNmZkLHDpqDuBkNk9Vu8=",
+        "ref": "main",
+        "rev": "d8198627f5bd41a99af6aea8c6c0fd2f56d2d475",
+        "revCount": 378,
         "type": "git",
         "url": "https://git.datadir.dev/datadir/infrastructure.git"
       },
       "original": {
-        "ref": "data-838-keeper-local-s1",
+        "ref": "main",
         "type": "git",
         "url": "https://git.datadir.dev/datadir/infrastructure.git"
       }

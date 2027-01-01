@@ -133,6 +133,13 @@ your standalone age key becomes the only way to re-key a reinstalled host from
 elsewhere — so it has to live off-machine. See
 [`secrets/README.md`](./secrets/README.md).
 
+## Agent user
+
+Multica agent runs execute as their own OS user `agent`: no sudo, no ssh login,
+no group, no way into this user's home, ssh agent, secrets or desktop. What it
+can and cannot do, the cutover and the rollback:
+[docs/AGENT-USER.md](./docs/AGENT-USER.md).
+
 ## Docs
 
 Workflows a human follows. Module comments explain why a line of Nix exists;
@@ -149,6 +156,7 @@ these explain what to do.
 | [docs/SYNC.md](./docs/SYNC.md) | Syncthing: pairing a device, the `st` command, and why this is not a backup |
 | [docs/POWER.md](./docs/POWER.md) | Battery thresholds, what happens at 7%, and encrypting the root before enabling hibernation |
 | [docs/BLENDER.md](./docs/BLENDER.md) | Blender and the MCP bridge: how the two halves pair, what stays manual, and what the socket means |
+| [docs/AGENT-USER.md](./docs/AGENT-USER.md) | The `agent` OS user for Multica runs: what it can and cannot do, cutover, rollback |
 
 ## Day-to-day
 
@@ -179,6 +187,8 @@ More than evaluation. Each of these exists because the thing it guards fails
 | `herdr-org-sessions` | the session wrapper rewriting arguments it should pass through |
 | `org-terminal-class` | the terminal's app-id drifting from what the launcher matches on |
 | `hardware-config-is-real` | a placeholder hardware config reaching a machine |
+| `agent-isolation` | the `agent` user reaching the person's keys, ssh agent, secrets or sudo (VM test) |
+| `multica-cli-pin` | the agent's Multica CLI drifting from multica-claude-node's pin |
 
 ### Dev shell & git hooks
 

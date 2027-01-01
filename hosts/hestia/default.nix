@@ -86,11 +86,12 @@
     neededForUsers = true;
   };
 
-  # Multica daemons on this machine, as mcn-daemon@<name> user units from
-  # multica-claude-node (../../modules/home/multica-claude-node.nix). Names are
-  # that repo's node.yaml `daemonDefs`. Each needs a one-time
-  # `mcn-daemon login <name> < token` before it starts.
-  home-manager.users.sebastianstupak.my.multicaClaudeNode.daemons = [
+  # Multica daemons on this machine, as mcn-daemon@<name> user units of the
+  # `agent` user (../../modules/nixos/agent-user.nix), from multica-claude-node
+  # (../../modules/home/multica-claude-node.nix). Names are that repo's
+  # node.yaml `daemonDefs`. Each needs a one-time
+  # `sudo -iu agent mcn-daemon login <name> < token` before it starts.
+  home-manager.users.agent.my.multicaClaudeNode.daemons = [
     "main-personal"
     "chat-personal"
   ];

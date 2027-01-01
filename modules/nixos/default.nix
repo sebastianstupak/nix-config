@@ -4,6 +4,6 @@
 {
   imports = [
     ./core.nix
-    ./agent-user.nix # the `agent` OS user for Multica runs (inert until my.agentUser.enable)
+    ./sandbox-users.nix # one OS user per agent sandbox (inert until my.sandboxes.users is set)
   ];
 }

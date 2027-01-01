@@ -69,21 +69,21 @@
     neededForUsers = true;
   };
 
-  # Multica daemons on this machine, as mcn-daemon@<name> user units of the
-  # `agent` user (../../modules/nixos/agent-user.nix), from multica-claude-node
-  # (../../modules/home/multica-claude-node.nix). Names are that repo's
-  # node.yaml `daemonDefs`. Each needs a one-time
+  # Multica daemons of the `agent` sandbox on this machine, as mcn-daemon@<name>
+  # user units (../../modules/nixos/sandbox-users.nix). Names are
+  # multica-claude-node's node.yaml `daemonDefs`. Each needs a one-time
   # `sudo -iu agent mcn-daemon login <name> < token` before it starts.
-  home-manager.users.agent.my.multicaClaudeNode.daemons = [ "main-datadir" ];
+  my.sandboxes.users.agent.multicaDaemons = [ "main-datadir" ];
 
   # keeper-local: `agent` may call `keeper exec` through
-  # /run/keeper/agent.sock. This puts `agent` into group keeper-clients, the one
-  # group ../../modules/nixos/agent-user.nix allows for it while keeper is on.
+  # /run/keeper/agent.sock. `keeper = true` lists it in services.keeper.agentUsers
+  # and puts it into group keeper-clients, the one extra group
+  # ../../modules/nixos/sandbox-users.nix allows, and only while keeper is on.
   # The AppRole secret_id is placed afterwards by the person:
   # `task bao:keeper-secret-id MACHINE=zagreus` in datadir/infrastructure.
   services.keeper = {
     enable = true;
     machine = "zagreus";
-    agentUsers = [ "agent" ];
   };
+  my.sandboxes.users.agent.keeper = true;
 }

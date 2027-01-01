@@ -195,10 +195,15 @@
         # verifies everything is formatted
         formatting = treefmtEval.config.build.check self;
 
-        # The `agent` user cannot reach the person's ssh keys, ssh agent,
-        # secrets or sudo, and its user units run with nobody logged in
-        # (modules/nixos/agent-user.nix). Boots a small VM; needs KVM.
+        # No sandbox user reaches the person's ssh keys, ssh agent, secrets or
+        # sudo, or another sandbox, and its user units run with nobody logged
+        # in (modules/nixos/sandbox-users.nix). Boots a small VM; needs KVM.
         agent-isolation = pkgs.testers.runNixOSTest ./tests/agent-isolation.nix;
+
+        # Dry run of the zagreus switch without desktop or secrets: the sandbox
+        # and home-manager templates, multica-claude-node activation and the
+        # real keeper-local module, with two sandboxes. Needs KVM.
+        sandbox-switch = pkgs.testers.runNixOSTest (import ./tests/sandbox-switch.nix { inherit inputs; });
 
         # pkgs/multica-cli.nix pins the same Multica CLI release and sha256 as
         # multica-claude-node's node.yaml, so agent nodes on NixOS and elsewhere

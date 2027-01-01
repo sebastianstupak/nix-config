@@ -1,9 +1,11 @@
-# VM test for modules/nixos/agent-user.nix: `nix flake check`
-# boots a VM with only that module, a stand-in for the person, and the
-# person's sensitive things faked in the same places and modes as on the
-# laptops, then proves `agent` cannot reach them. Each denial is paired with a
-# control that shows the thing is really there (the person or root reaches
-# it), so a check cannot pass because the target is missing.
+# VM test for modules/nixos/sandbox-users.nix: `nix flake check` boots a VM
+# with only that module, a stand-in for the person, two sandboxes from the
+# template (`agent`: home 750, the person reads it; `agent-nettify`: home 700),
+# and the person's sensitive things faked in the same places and modes as on
+# the laptops. It proves no sandbox reaches the person or the other sandbox.
+# Each denial is paired with a control that shows the thing is really there
+# (the person or root reaches it), so a check cannot pass because the target
+# is missing. tests/sandbox-switch.nix adds keeper and home-manager.
 { pkgs, ... }:
 let
   person = "sebastianstupak";
@@ -16,7 +18,7 @@ in
   nodes.machine =
     { lib, ... }:
     {
-      imports = [ ../modules/nixos/agent-user.nix ];
+      imports = [ ../modules/nixos/sandbox-users.nix ];
 
       networking.hostName = "testhost";
       users.mutableUsers = false;
@@ -40,17 +42,26 @@ in
         hashedPassword = "!";
       };
 
-      my.agentUser = {
-        enable = true;
+      my.sandboxes = {
         inherit person;
-        protectedPaths = [ secret ];
+        users.agent = {
+          homeMode = "750";
+          readers = [ person ];
+          protectedPaths = [ secret ];
+        };
+        users.agent-nettify.protectedPaths = [ secret ];
       };
 
-      # What the real agent-isolation-check compares against; on the hosts
-      # home/agent/default.nix sets it through home-manager.
-      programs.git = {
-        enable = true;
-        config.user.email = "agent-testhost@noreply.datadir.dev";
+      # git itself; the identity each sandbox gets from home-manager on the
+      # hosts is passed per command below (no home-manager in this VM).
+      programs.git.enable = true;
+
+      # A local service of the person on loopback, like adb or a dev server:
+      # the known gap agent-isolation-check reports as WARN.
+      systemd.user.services.person-listener = {
+        wantedBy = [ "default.target" ];
+        unitConfig.ConditionUser = person;
+        serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server --bind 127.0.0.1 8765";
       };
 
       # A sops-style secret: owned by the person, 0400.
@@ -80,15 +91,30 @@ in
         script = "${pkgs.coreutils}/bin/touch /home/agent/probe-ran";
       };
 
-      environment.systemPackages = [ pkgs.openssh ];
+      environment.systemPackages = [
+        pkgs.openssh
+        pkgs.curl
+      ];
       virtualisation.memorySize = lib.mkDefault 1024;
     };
 
   testScript = ''
     import shlex
 
+    def as_user(user, cmd):
+        # What home-manager gives each sandbox on the hosts: its TMPDIR and
+        # its git identity.
+        env = (
+            f"TMPDIR=/home/{user}/.cache/tmp GIT_CONFIG_COUNT=1 "
+            f"GIT_CONFIG_KEY_0=user.email GIT_CONFIG_VALUE_0={user}-testhost@noreply.datadir.dev"
+        )
+        return f"runuser -u {user} -- env {env} sh -c {shlex.quote(cmd)}"
+
     def as_agent(cmd):
-        return f"runuser -u agent -- sh -c {shlex.quote(cmd)}"
+        return as_user("agent", cmd)
+
+    def as_nettify(cmd):
+        return as_user("agent-nettify", cmd)
 
     def as_person(cmd):
         return f"runuser -u ${person} -- sh -c {shlex.quote(cmd)}"
@@ -140,8 +166,29 @@ in
         machine.succeed(as_person("ls /home/agent"))
         machine.fail("runuser -u other -- ls /home/agent")
 
-    with subtest("agent-isolation-check passes as agent"):
-        print(machine.succeed(as_agent("/etc/profiles/per-user/agent/bin/agent-isolation-check")))
+    with subtest("two sandboxes: neither reads the other, the person reads only agent"):
+        machine.succeed("test $(stat -c %a /home/agent-nettify) = 700")
+        machine.fail(as_agent("ls /home/agent-nettify"))
+        machine.fail(as_nettify("ls /home/agent"))
+        machine.fail(as_person("ls /home/agent-nettify"))
+        groups = machine.succeed("id -Gn agent-nettify").strip()
+        assert groups == "agent-nettify", groups
+
+    with subtest("each sandbox has a private TMPDIR"):
+        for u in ["agent", "agent-nettify"]:
+            out = machine.succeed(f"stat -c '%U %a' /home/{u}/.cache/tmp").strip()
+            assert out == f"{u} 700", out
+        machine.fail(as_nettify("ls /home/agent/.cache/tmp"))
+
+    with subtest("agent-isolation-check passes as each sandbox, and warns on loopback"):
+        machine.wait_until_succeeds("curl -sf http://127.0.0.1:8765/ >/dev/null")
+        out = machine.succeed(as_agent("/etc/profiles/per-user/agent/bin/agent-isolation-check"))
+        print(out)
+        assert "PASS  cannot list sandbox agent-nettify's home" in out, out
+        assert "WARN  loopback TCP ports reachable" in out and "8765" in out, out
+        out = machine.succeed(as_nettify("/etc/profiles/per-user/agent-nettify/bin/agent-isolation-check"))
+        print(out)
+        assert "PASS  cannot list sandbox agent's home" in out, out
 
     with subtest("agent-isolation-check fails when the wall is opened"):
         machine.succeed("chmod 0755 /home/${person} && chmod 0755 /home/${person}/.ssh")

@@ -182,6 +182,27 @@
         # verifies everything is formatted
         formatting = treefmtEval.config.build.check self;
 
+        # The `agent` user cannot reach the person's ssh keys, ssh agent,
+        # secrets or sudo, and its user units run with nobody logged in
+        # (modules/nixos/agent-user.nix). Boots a small VM; needs KVM.
+        agent-isolation = pkgs.testers.runNixOSTest ./tests/agent-isolation.nix;
+
+        # pkgs/multica-cli.nix pins the same Multica CLI release and sha256 as
+        # multica-claude-node's node.yaml, so agent nodes on NixOS and elsewhere
+        # run one version. Bump both together.
+        multica-cli-pin =
+          let
+            cli = pkgs.callPackage ./pkgs/multica-cli.nix { };
+          in
+          pkgs.runCommand "multica-cli-pin" { } ''
+            yaml=${inputs.multica-claude-node}/home/.chezmoidata/node.yaml
+            grep -Eq '^    version: ${cli.version}$' "$yaml" \
+              || { echo "multica-cli ${cli.version} differs from node.yaml multica.cli.version" >&2; exit 1; }
+            grep -Eq '^      linux-amd64: ${cli.src.outputHash}$' "$yaml" \
+              || { echo "multica-cli sha256 differs from node.yaml multica.cli.sha256.linux-amd64" >&2; exit 1; }
+            touch $out
+          '';
+
         # Validate the generated Hyprland config with Hyprland's own offline
         # checker — `--verify-config` parses and reports errors (unknown
         # dispatchers, bad binds, unclosed blocks) and exits non-zero on failure,

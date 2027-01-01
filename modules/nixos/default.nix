@@ -4,5 +4,6 @@
 {
   imports = [
     ./core.nix
+    ./agent-user.nix # the `agent` OS user for Multica runs (inert until my.agentUser.enable)
   ];
 }

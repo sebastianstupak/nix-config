@@ -59,5 +59,13 @@ in
     settings.user = {
       inherit (s.git) name email;
     };
+    # keeper git proxy (datadir/infrastructure docs/keeper.md, section Git): keeper
+    # links ~/.config/git/config only when it is missing, and home-manager writes
+    # it, so include the keeper file instead. It rewrites https://git.datadir.dev/
+    # to keeper on 127.0.0.1, which adds the bot token; git never sees it.
+    includes =
+      if s.keeper && (osConfig.services.keeper.gitProxy.enable or false)
+      then [ { path = "/etc/keeper/git-proxy.gitconfig"; } ]
+      else [ ];
   };
 }

@@ -84,6 +84,12 @@
   services.keeper = {
     enable = true;
     machine = "zagreus";
+    # Git of the agent goes through keeper on 127.0.0.1: it adds the bot token
+    # (git never sees it) and refuses pushes to main. docs/keeper.md "Git".
+    gitProxy = {
+      enable = true;
+      users = [ "agent" ];
+    };
   };
   my.sandboxes.users.agent.keeper = true;
 

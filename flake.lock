@@ -89,11 +89,11 @@
     "datadir-infra": {
       "flake": false,
       "locked": {
-        "lastModified": 1798819226,
-        "narHash": "sha256-O4dB/KH6EokyB8mh65MNtuIzNmZkLHDpqDuBkNk9Vu8=",
+        "lastModified": 1798883080,
+        "narHash": "sha256-BLqj9z1YXwrLlW8jlHvrf0QAelwCQ3Fp+tg4RcjpBwI=",
         "ref": "main",
-        "rev": "d8198627f5bd41a99af6aea8c6c0fd2f56d2d475",
-        "revCount": 378,
+        "rev": "e2c84e7015d175701ff8195e4e1c0c1bfb5dbecf",
+        "revCount": 415,
         "type": "git",
         "url": "https://git.datadir.dev/datadir/infrastructure.git"
       },

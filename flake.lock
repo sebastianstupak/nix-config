@@ -89,11 +89,11 @@
     "datadir-infra": {
       "flake": false,
       "locked": {
-        "lastModified": 1798883080,
-        "narHash": "sha256-BLqj9z1YXwrLlW8jlHvrf0QAelwCQ3Fp+tg4RcjpBwI=",
+        "lastModified": 1798888281,
+        "narHash": "sha256-VabkdgfqTnYlAeU7qH5wEKetGr9PLmv/dlCAB/x2G0o=",
         "ref": "main",
-        "rev": "e2c84e7015d175701ff8195e4e1c0c1bfb5dbecf",
-        "revCount": 415,
+        "rev": "9ff42fae702e34b74107c5ee9932088b69bf64b7",
+        "revCount": 420,
         "type": "git",
         "url": "https://git.datadir.dev/datadir/infrastructure.git"
       },
@@ -239,11 +239,11 @@
     "multica-claude-node": {
       "flake": false,
       "locked": {
-        "lastModified": 1798744344,
-        "narHash": "sha256-K08mxjoNKFf0n4XlDNeBJq+9UQYJ5POsQLYqd+PKHqI=",
+        "lastModified": 1798888301,
+        "narHash": "sha256-SlA1oMpSrERYxVRIIrNwDX8cS+YAkfLmVVeRUWQ8TJA=",
         "ref": "refs/heads/main",
-        "rev": "1b75854578ad2cd8ab6a48cb9afc6d9bf860a04c",
-        "revCount": 14,
+        "rev": "e8207ea43dc3a2f4418e1fa73f6bfeeec1eb4530",
+        "revCount": 19,
         "type": "git",
         "url": "https://git.datadir.dev/datadir/multica-claude-node.git"
       },
